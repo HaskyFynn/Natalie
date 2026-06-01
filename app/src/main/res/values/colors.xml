@@ -1,10 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="purple_200">#FFBB86FC</color>
-    <color name="purple_500">#FF6200EE</color>
-    <color name="purple_700">#FF3700B3</color>
-    <color name="teal_200">#FF03DAC5</color>
-    <color name="teal_700">#FF018786</color>
+    <color name="guard_background">#0F1115</color>
+    <color name="guard_surface">#161A22</color>
+    <color name="guard_surface_soft">#1D2330</color>
+    <color name="guard_primary">#5EEAD4</color>
+    <color name="guard_primary_dark">#14B8A6</color>
+    <color name="guard_primary_soft">#17343B</color>
+    <color name="guard_accent">#7DD3FC</color>
+    <color name="guard_accent_soft">#132634</color>
+    <color name="guard_danger">#FB7185</color>
+    <color name="guard_danger_soft">#381925</color>
+    <color name="guard_warning">#FBBF24</color>
+    <color name="guard_warning_soft">#34260D</color>
+    <color name="guard_safe">#34D399</color>
+    <color name="guard_safe_soft">#123126</color>
+    <color name="guard_text">#F7F9FC</color>
+    <color name="guard_text_muted">#9AA6BC</color>
+    <color name="guard_border">#263042</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>
