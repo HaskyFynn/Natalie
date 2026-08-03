@@ -273,6 +273,10 @@ class MainActivity : AppCompatActivity() {
             renderGuard()
         }
 
+        findViewById<Button>(R.id.btnOpenVault).setOnClickListener {
+            startActivity(Intent(this, FraudVaultActivity::class.java))
+        }
+
         findViewById<Button>(R.id.btnOpenTools).setOnClickListener {
             startActivity(Intent(this, GuardToolsActivity::class.java))
         }
@@ -791,17 +795,10 @@ class MainActivity : AppCompatActivity() {
     private fun renderGuard() {
         val allMessages = GuardStore.loadAllMessages(applicationContext)
         val calls = CallHistoryRepository.loadRecentCalls(applicationContext)
+        val vaultRecords = FraudVaultStore.loadAll(applicationContext)
         val suspiciousMessages = allMessages.count {
             it.direction == MessageDirection.Incoming && (it.label == RiskLabel.Watch || it.label == RiskLabel.Danger)
         }
-        val suspiciousThreads = GuardStore.loadConversationSummaries(applicationContext).count {
-            it.lastIncomingLabel == RiskLabel.Watch || it.lastIncomingLabel == RiskLabel.Danger
-        }
-        val unknownCalls = calls.count { !it.knownContact }
-        val repeatedUnknownCallers = calls
-            .filter { !it.knownContact }
-            .groupBy { PhoneDirectory.normalizeAddress(it.number) }
-            .count { it.value.size > 1 }
 
         guardStatsContainer.removeAllViews()
         guardStatsContainer.addView(LinearLayout(this).apply {
@@ -823,10 +820,10 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 topMargin = dp(10)
             }
-            addView(statCard("Unknown callers", unknownCalls.toString(), R.color.guard_danger).apply {
+            addView(statCard("Watched numbers", vaultRecords.count { it.status == VaultStatus.Watch }.toString(), R.color.guard_warning).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
-            addView(statCard("Patterns noticed", (repeatedUnknownCallers + suspiciousThreads).toString(), R.color.guard_safe).apply {
+            addView(statCard("Blocked numbers", vaultRecords.count { it.status == VaultStatus.Blocked }.toString(), R.color.guard_danger).apply {
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     marginStart = dp(10)
                 }
@@ -847,6 +844,17 @@ class MainActivity : AppCompatActivity() {
                     title = title,
                     detail = "${summary.title}: ${summary.preview.take(72)}${if (summary.preview.length > 72) "..." else ""}",
                     label = summary.lastIncomingLabel ?: RiskLabel.Watch
+                )
+            }
+
+        vaultRecords
+            .filter { it.status == VaultStatus.Watch || it.status == VaultStatus.Blocked }
+            .take(5)
+            .forEach { record ->
+                alerts += record.updatedAt to alertRow(
+                    title = if (record.status == VaultStatus.Blocked) "Blocked by fraud vault" else "Number on watch list",
+                    detail = record.displayName + ": " + record.evidence.firstOrNull()?.detail.orEmpty(),
+                    label = if (record.status == VaultStatus.Blocked) RiskLabel.Danger else RiskLabel.Watch
                 )
             }
 
@@ -1013,7 +1021,14 @@ class MainActivity : AppCompatActivity() {
             val workerAnalyzer = MomoGuardAnalyzer(applicationContext)
             try {
                 val outcome = runCatching {
-                    val analysis = MessageRiskResolver.analyze(workerAnalyzer, body)
+                    val senderContact = PhoneDirectory.findContact(this@MainActivity, canonicalAddress)
+                    val analysis = MessageRiskResolver.analyzeIncoming(
+                        applicationContext,
+                        workerAnalyzer,
+                        senderContact,
+                        canonicalAddress,
+                        body
+                    )
                     val timestamp = System.currentTimeMillis()
                     val pattern = GuardPatternDetector.patternForIncomingMessage(
                         applicationContext,
@@ -1034,6 +1049,23 @@ class MainActivity : AppCompatActivity() {
                         simulated = true
                     )
                     GuardStore.saveIncomingMessage(applicationContext, storedMessage)
+                    FraudVaultStore.recordIncomingMessage(
+                        applicationContext,
+                        canonicalAddress,
+                        displayName,
+                        analysis,
+                        timestamp,
+                        simulated = true
+                    )
+                    pattern?.let {
+                        FraudVaultStore.recordPattern(
+                            applicationContext,
+                            canonicalAddress,
+                            displayName,
+                            it,
+                            timestamp
+                        )
+                    }
                     GuardAlertDispatcher.dispatchIncomingMessageAlert(
                         applicationContext,
                         storedMessage,

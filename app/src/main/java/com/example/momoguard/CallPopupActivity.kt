@@ -9,6 +9,8 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
@@ -25,6 +27,8 @@ class CallPopupActivity : AppCompatActivity() {
     private lateinit var tvPopupModel: TextView
     private lateinit var btnActivate: Button
     private lateinit var btnIgnore: Button
+    private lateinit var btnTrustCaller: Button
+    private lateinit var btnBlockCaller: Button
     private var analysisText: String = ""
     private var threadAddress: String = ""
 
@@ -43,13 +47,18 @@ class CallPopupActivity : AppCompatActivity() {
 
         tvNumber.text = phoneNumber
 
-        val isKnown = when (mode) {
-            "demo_known" -> true
-            "demo_unknown" -> false
-            else -> isNumberInContacts(phoneNumber)
+        val vault = FraudVaultStore.reputation(applicationContext, phoneNumber)
+        val isKnown = when (vault?.status) {
+            VaultStatus.Trusted -> true
+            VaultStatus.Watch, VaultStatus.Blocked -> false
+            null -> when (mode) {
+                "demo_known" -> true
+                "demo_unknown" -> false
+                else -> isNumberInContacts(phoneNumber)
+            }
         }
 
-        renderCallerState(isKnown, attemptCount, phoneNumber)
+        renderCallerState(isKnown, attemptCount, phoneNumber, vault)
         bindActions()
         runModelCheckIfPossible(isKnown)
     }
@@ -70,9 +79,11 @@ class CallPopupActivity : AppCompatActivity() {
         tvPopupModel = findViewById(R.id.tvPopupModel)
         btnActivate = findViewById(R.id.btnActivate)
         btnIgnore = findViewById(R.id.btnIgnore)
+        btnTrustCaller = findViewById(R.id.btnTrustCaller)
+        btnBlockCaller = findViewById(R.id.btnBlockCaller)
     }
 
-    private fun renderCallerState(isKnown: Boolean, attemptCount: Int, phoneNumber: String) {
+    private fun renderCallerState(isKnown: Boolean, attemptCount: Int, phoneNumber: String, vault: VaultReputation?) {
         val patternTitle = intent.getStringExtra("pattern_title").orEmpty()
         val patternDetail = intent.getStringExtra("pattern_detail").orEmpty()
         val patternScore = intent.getIntExtra("pattern_score", 0)
@@ -109,6 +120,30 @@ class CallPopupActivity : AppCompatActivity() {
         }
 
         when {
+            vault?.status == VaultStatus.Blocked -> {
+                tvTitle.text = "Blocked caller"
+                tvCallerBadge.text = "Blocked in fraud vault"
+                tvCallerBadge.setBackgroundResource(R.drawable.bg_pill_danger)
+                tvCallerBadge.setTextColor(color(R.color.guard_danger))
+                popupRiskPanel.setBackgroundResource(R.drawable.bg_result_danger)
+                tvPopupRisk.text = "Call rejected"
+                tvPopupRisk.setTextColor(color(R.color.guard_danger))
+                tvPopupReason.text = vault.latestReason.ifBlank { "You blocked this number in the fraud vault." }
+                ivCallStatus.setColorFilter(color(R.color.guard_danger))
+            }
+
+            vault?.status == VaultStatus.Watch -> {
+                tvTitle.text = "Watched caller"
+                tvCallerBadge.text = vault.score.toString() + "% reputation risk"
+                tvCallerBadge.setBackgroundResource(R.drawable.bg_pill_warning)
+                tvCallerBadge.setTextColor(color(R.color.guard_warning))
+                popupRiskPanel.setBackgroundResource(R.drawable.bg_result_warning)
+                tvPopupRisk.text = "Verify this caller"
+                tvPopupRisk.setTextColor(color(R.color.guard_warning))
+                tvPopupReason.text = vault.latestReason.ifBlank { "This number has prior risk evidence in your fraud vault." }
+                ivCallStatus.setColorFilter(color(R.color.guard_warning))
+            }
+
             isKnown -> {
                 tvTitle.text = "Saved contact"
                 tvCallerBadge.text = "Known number"
@@ -165,6 +200,35 @@ class CallPopupActivity : AppCompatActivity() {
 
         btnIgnore.setOnClickListener {
             finish()
+        }
+
+        btnTrustCaller.setOnClickListener {
+            FraudVaultStore.markTrusted(
+                applicationContext,
+                threadAddress,
+                PhoneDirectory.displayName(this, threadAddress),
+                "Marked trusted from a call alert."
+            )
+            Toast.makeText(this, "Caller marked trusted.", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+
+        btnBlockCaller.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Block this caller?")
+                .setMessage("Incoming calls from this number will be rejected while live screening is enabled.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Block") { _, _ ->
+                    FraudVaultStore.block(
+                        applicationContext,
+                        threadAddress,
+                        PhoneDirectory.displayName(this, threadAddress),
+                        "Blocked from a suspicious call alert."
+                    )
+                    Toast.makeText(this, "Caller blocked.", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+                .show()
         }
     }
 

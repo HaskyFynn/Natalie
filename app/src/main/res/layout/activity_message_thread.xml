@@ -75,6 +75,18 @@
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnThreadSafety"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="6dp"
+            android:backgroundTint="@color/guard_surface_soft"
+            android:contentDescription="Open sender safety"
+            android:minWidth="0dp"
+            app:icon="@drawable/ic_shield_check"
+            app:iconTint="@color/guard_primary"
+            app:strokeColor="@color/guard_border" />
+
+        <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCallThread"
             android:layout_width="48dp"
             android:layout_height="48dp"

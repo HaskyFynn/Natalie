@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
+
 class SmsReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -22,8 +23,15 @@ class SmsReceiver : BroadcastReceiver() {
         Thread {
             val analyzer = MomoGuardAnalyzer(context.applicationContext)
             try {
-                val analysis = MessageRiskResolver.analyze(analyzer, body)
-                val normalizedAddress = PhoneDirectory.findContact(context.applicationContext, sender)?.address ?: sender
+                val senderContact = PhoneDirectory.findContact(context.applicationContext, sender)
+                val normalizedAddress = senderContact?.address ?: sender
+                val analysis = MessageRiskResolver.analyzeIncoming(
+                    context.applicationContext,
+                    analyzer,
+                    senderContact,
+                    normalizedAddress,
+                    body
+                )
                 val timestamp = System.currentTimeMillis()
                 val pattern = GuardPatternDetector.patternForIncomingMessage(
                     context.applicationContext,
@@ -45,6 +53,23 @@ class SmsReceiver : BroadcastReceiver() {
                 )
 
                 GuardStore.saveIncomingMessage(context.applicationContext, storedMessage)
+                FraudVaultStore.recordIncomingMessage(
+                    context.applicationContext,
+                    normalizedAddress,
+                    storedMessage.sender,
+                    analysis,
+                    timestamp,
+                    simulated = false
+                )
+                pattern?.let {
+                    FraudVaultStore.recordPattern(
+                        context.applicationContext,
+                        normalizedAddress,
+                        storedMessage.sender,
+                        it,
+                        timestamp
+                    )
+                }
                 GuardAlertDispatcher.dispatchIncomingMessageAlert(
                     context.applicationContext,
                     storedMessage,

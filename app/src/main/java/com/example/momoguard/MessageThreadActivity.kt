@@ -33,6 +33,7 @@ class MessageThreadActivity : AppCompatActivity() {
     private lateinit var scrollMessages: ScrollView
     private lateinit var etReply: EditText
     private lateinit var btnCallThread: MaterialButton
+    private lateinit var btnThreadSafety: MaterialButton
     private var pendingReplyText: String? = null
 
     private val requestSmsPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -72,6 +73,7 @@ class MessageThreadActivity : AppCompatActivity() {
         scrollMessages = findViewById(R.id.scrollMessages)
         etReply = findViewById(R.id.etReply)
         btnCallThread = findViewById(R.id.btnCallThread)
+        btnThreadSafety = findViewById(R.id.btnThreadSafety)
     }
 
     private fun bindActions() {
@@ -89,6 +91,11 @@ class MessageThreadActivity : AppCompatActivity() {
             startActivity(Intent(this, MainActivity::class.java).apply {
                 action = Intent.ACTION_DIAL
                 data = Uri.parse("tel:${Uri.encode(address)}")
+            })
+        }
+        btnThreadSafety.setOnClickListener {
+            startActivity(Intent(this, FraudVaultActivity::class.java).apply {
+                putExtra(FraudVaultActivity.extraAddress, address)
             })
         }
         findViewById<MaterialButton>(R.id.btnSendReply).setOnClickListener {
@@ -119,11 +126,17 @@ class MessageThreadActivity : AppCompatActivity() {
 
     private fun renderThreadHeader(messages: List<GuardMessage>) {
         val contact = PhoneDirectory.findContact(this, address)
+        val vault = FraudVaultStore.reputation(applicationContext, address)
         btnCallThread.visibility = if (canSendAsSms(address)) View.VISIBLE else View.GONE
-        when (contact?.type) {
-            ContactType.OfficialSender -> renderThreadBadge("Official sender", R.drawable.bg_pill_neutral, R.color.guard_primary)
-            ContactType.Unknown, null -> renderThreadBadge("Unsaved number", R.drawable.bg_pill_warning, R.color.guard_warning)
-            ContactType.Personal -> renderThreadBadge("Saved contact", R.drawable.bg_pill_safe, R.color.guard_safe)
+        when (vault?.status) {
+            VaultStatus.Blocked -> renderThreadBadge("Blocked", R.drawable.bg_pill_danger, R.color.guard_danger)
+            VaultStatus.Watch -> renderThreadBadge("Watch list", R.drawable.bg_pill_warning, R.color.guard_warning)
+            VaultStatus.Trusted -> renderThreadBadge("Trusted", R.drawable.bg_pill_safe, R.color.guard_safe)
+            null -> when (contact?.type) {
+                ContactType.OfficialSender -> renderThreadBadge("Official sender", R.drawable.bg_pill_neutral, R.color.guard_primary)
+                ContactType.Unknown, null -> renderThreadBadge("Unsaved number", R.drawable.bg_pill_warning, R.color.guard_warning)
+                ContactType.Personal -> renderThreadBadge("Saved contact", R.drawable.bg_pill_safe, R.color.guard_safe)
+            }
         }
 
         val latestRisk = messages.lastOrNull {
@@ -131,6 +144,12 @@ class MessageThreadActivity : AppCompatActivity() {
         }
         val latestSimulated = messages.lastOrNull { it.simulated }
         when {
+            vault?.status == VaultStatus.Blocked -> {
+                tvThreadGuardBanner.visibility = View.VISIBLE
+                tvThreadGuardBanner.setBackgroundResource(R.drawable.bg_result_danger)
+                tvThreadGuardBanner.setTextColor(color(R.color.guard_danger))
+                tvThreadGuardBanner.text = "This sender is blocked. Calls are rejected while live screening is enabled, and new messages remain visible with a warning."
+            }
             latestRisk != null -> {
                 tvThreadGuardBanner.visibility = View.VISIBLE
                 tvThreadGuardBanner.setBackgroundResource(

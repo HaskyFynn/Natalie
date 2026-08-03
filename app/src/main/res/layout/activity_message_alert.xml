@@ -141,5 +141,36 @@
                 android:textColor="@color/guard_primary"
                 app:strokeColor="@color/guard_border" />
         </LinearLayout>
-    </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTrustMessageSender"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Trust sender"
+                android:textColor="@color/guard_safe"
+                app:icon="@drawable/ic_shield_check"
+                app:iconTint="@color/guard_safe"
+                app:strokeColor="@color/guard_border" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnBlockMessageSender"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="Block sender"
+                android:textColor="@color/guard_danger"
+                app:icon="@drawable/ic_lock"
+                app:iconTint="@color/guard_danger"
+                app:strokeColor="@color/guard_border" />
+        </LinearLayout>    </LinearLayout>
 </ScrollView>

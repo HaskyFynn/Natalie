@@ -1,5 +1,6 @@
 package com.example.momoguard
 
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -7,8 +8,10 @@ import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class MessageAlertActivity : AppCompatActivity() {
 
@@ -22,6 +25,10 @@ class MessageAlertActivity : AppCompatActivity() {
     private lateinit var tvMessageBody: TextView
     private lateinit var btnOpenThread: Button
     private lateinit var btnDismiss: Button
+    private lateinit var btnTrustSender: Button
+    private lateinit var btnBlockSender: Button
+    private var address: String = ""
+    private var senderName: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,11 +59,13 @@ class MessageAlertActivity : AppCompatActivity() {
         tvMessageBody = findViewById(R.id.tvMessageAlertBody)
         btnOpenThread = findViewById(R.id.btnOpenThread)
         btnDismiss = findViewById(R.id.btnDismissMessageAlert)
+        btnTrustSender = findViewById(R.id.btnTrustMessageSender)
+        btnBlockSender = findViewById(R.id.btnBlockMessageSender)
     }
 
     private fun render() {
-        val sender = intent.getStringExtra("sender").orEmpty()
-        val address = intent.getStringExtra("address").orEmpty()
+        senderName = intent.getStringExtra("sender").orEmpty()
+        address = intent.getStringExtra("address").orEmpty()
         val body = intent.getStringExtra("body").orEmpty()
         val score = intent.getIntExtra("score", 0)
         val title = intent.getStringExtra("title").orEmpty().ifBlank { "Message alert" }
@@ -82,7 +91,7 @@ class MessageAlertActivity : AppCompatActivity() {
         }
 
         tvTitle.text = title
-        tvSender.text = if (sender.isBlank()) address else "$sender - $address"
+        tvSender.text = if (senderName.isBlank()) address else "$senderName - $address"
         tvBadge.text = "$score% likely spam"
         tvBadge.setBackgroundResource(badgeBackground)
         tvBadge.setTextColor(color(accentColor))
@@ -100,12 +109,39 @@ class MessageAlertActivity : AppCompatActivity() {
 
     private fun bindActions() {
         btnOpenThread.setOnClickListener {
-            startActivity(android.content.Intent(this, MessageThreadActivity::class.java).apply {
-                putExtra("address", intent.getStringExtra("address"))
+            startActivity(Intent(this, MessageThreadActivity::class.java).apply {
+                putExtra("address", address)
             })
             finish()
         }
         btnDismiss.setOnClickListener { finish() }
+        btnTrustSender.setOnClickListener {
+            FraudVaultStore.markTrusted(
+                applicationContext,
+                address,
+                senderName.ifBlank { address },
+                "Marked trusted from a message alert."
+            )
+            Toast.makeText(this, "Sender marked trusted.", Toast.LENGTH_SHORT).show()
+            finish()
+        }
+        btnBlockSender.setOnClickListener {
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Block this sender?")
+                .setMessage("Future calls from this number will be rejected while live call screening is enabled. Messages remain visible with a warning.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Block") { _, _ ->
+                    FraudVaultStore.block(
+                        applicationContext,
+                        address,
+                        senderName.ifBlank { address },
+                        "Blocked from a suspicious message alert."
+                    )
+                    Toast.makeText(this, "Sender blocked.", Toast.LENGTH_SHORT).show()
+                    finish()
+                }
+                .show()
+        }
     }
 
     private fun color(resId: Int): Int = ContextCompat.getColor(this, resId)

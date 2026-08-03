@@ -20,7 +20,9 @@ object GuardPatternDetector {
         analysis: FraudAnalysis
     ): CrossChannelPattern? {
         if (analysis.label == RiskLabel.Safe) return null
-        if (PhoneDirectory.trustedContact(context, address)) return null
+        val vault = FraudVaultStore.reputation(context, address)
+        if (vault?.status == VaultStatus.Trusted) return null
+        if (vault == null && PhoneDirectory.trustedContact(context, address)) return null
 
         val recentCalls = CallHistoryRepository.loadRecentCalls(context, 40).filter { call ->
             PhoneDirectory.normalizeAddress(call.number) == PhoneDirectory.normalizeAddress(address) &&
@@ -40,7 +42,7 @@ object GuardPatternDetector {
             "Call and message pattern noticed"
         }
         val detail = buildString {
-            append("This unsaved number called ")
+            append("This number called ")
             append(minutesAgo)
             append(" min ago and has now sent a message scored ")
             append(analysis.score)
@@ -66,6 +68,35 @@ object GuardPatternDetector {
         address: String,
         timestamp: Long
     ): CrossChannelPattern? {
+        val vault = FraudVaultStore.reputation(context, address)
+        when (vault?.status) {
+            VaultStatus.Blocked -> {
+                return CrossChannelPattern(
+                    title = "Blocked caller",
+                    detail = vault.latestReason.ifBlank {
+                        "This number is blocked in your fraud vault and will be rejected while live screening is enabled."
+                    },
+                    severity = RiskLabel.Danger,
+                    spamScore = 100,
+                    matchedNumber = address
+                )
+            }
+            VaultStatus.Watch -> {
+                val score = vault.score.coerceAtLeast(55)
+                return CrossChannelPattern(
+                    title = if (score >= 75) "High-risk caller" else "Number on your watch list",
+                    detail = vault.latestReason.ifBlank {
+                        "This number has prior risk evidence in your fraud vault. Verify the caller before acting."
+                    },
+                    severity = if (score >= 75) RiskLabel.Danger else RiskLabel.Watch,
+                    spamScore = score,
+                    matchedNumber = address
+                )
+            }
+            VaultStatus.Trusted -> return null
+            null -> Unit
+        }
+
         if (PhoneDirectory.trustedContact(context, address)) return null
 
         val matchingMessages = GuardStore.loadAllMessages(context).filter { message ->

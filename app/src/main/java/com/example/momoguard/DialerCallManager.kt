@@ -94,16 +94,26 @@ object DialerCallManager {
                 Call.Details.DIRECTION_OUTGOING -> RecentCallType.Outgoing
                 else -> RecentCallType.Incoming
             }
+            val vault = FraudVaultStore.reputation(context, number)
+            val knownContact = when (vault?.status) {
+                VaultStatus.Trusted -> true
+                VaultStatus.Watch, VaultStatus.Blocked -> false
+                null -> PhoneDirectory.trustedContact(context, number)
+            }
             GuardStore.saveCallIfFresh(
                 context,
                 GuardCall(
                     id = System.currentTimeMillis(),
                     timestamp = System.currentTimeMillis(),
                     number = number,
-                    knownContact = PhoneDirectory.trustedContact(context, number),
+                    knownContact = knownContact,
                     type = callType
                 )
             )
+            if (callType == RecentCallType.Incoming && vault?.status == VaultStatus.Blocked) {
+                call.reject(false, null)
+                return
+            }
         }
 
         showCallUi()
@@ -207,7 +217,12 @@ object DialerCallManager {
         val context = appContext
         val number = canonicalNumber(call)
         val contact = context?.let { PhoneDirectory.findContact(it, number) } ?: PhoneDirectory.findContact(number)
-        val knownContact = context?.let { PhoneDirectory.trustedContact(it, number) } ?: PhoneDirectory.trustedContact(number)
+        val vault = context?.let { FraudVaultStore.reputation(it, number) }
+        val knownContact = when (vault?.status) {
+            VaultStatus.Trusted -> true
+            VaultStatus.Watch, VaultStatus.Blocked -> false
+            null -> context?.let { PhoneDirectory.trustedContact(it, number) } ?: PhoneDirectory.trustedContact(number)
+        }
         val signal = context?.let { CallHistoryRepository.loadSignal(it, number) } ?: CallSignal(0, 0)
         val messagePattern = context?.let {
             GuardPatternDetector.patternForIncomingCall(
