@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Floating scam alert card hovering over the default Phone or SMS app.
+  Inspired by Pixel Gemini Nano Scam Detection, keeping MoMoGuard's green & white theme:
+  soft borderless tonal card, solid circular status badge, clear headline, one-line reason,
+  and bottom-right quiet Dismiss + pill Open Guard button.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="16dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="16dp"
+    android:paddingBottom="8dp">
+
+    <LinearLayout
+        android:id="@+id/overlayBannerCard"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/bg_verdict_danger"
+        android:elevation="10dp"
+        android:orientation="vertical"
+        android:paddingStart="20dp"
+        android:paddingTop="18dp"
+        android:paddingEnd="20dp"
+        android:paddingBottom="16dp">
+
+        <!-- Top row: circular badge + "MoMoGuard · Scam Detection" + caller/sender chip -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <FrameLayout
+                android:id="@+id/overlayBadgeCircle"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="@drawable/bg_badge_circle">
+
+                <ImageView
+                    android:id="@+id/ivOverlayBannerIcon"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_shield_check"
+                    app:tint="@color/white" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/tvOverlayBannerLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/guard_text"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                tools:text="MoMoGuard · 82% risk" />
+
+            <TextView
+                android:id="@+id/tvOverlayBannerSource"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/guard_text_muted"
+                android:textDirection="ltr"
+                android:textSize="12sp"
+                tools:text="+233 24 000 0000" />
+        </LinearLayout>
+
+        <!-- Headline & calm 1-sentence reason -->
+        <TextView
+            android:id="@+id/tvOverlayBannerTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:textColor="@color/guard_text"
+            android:textSize="22sp"
+            android:textStyle="bold"
+            tools:text="Likely scam" />
+
+        <TextView
+            android:id="@+id/tvOverlayBannerBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:lineSpacingExtra="2dp"
+            android:maxLines="3"
+            android:ellipsize="end"
+            android:textColor="@color/guard_text_muted"
+            android:textSize="14sp"
+            tools:text="Suspicious SMS matched with this unknown caller. Do not share a PIN or OTP." />
+
+        <!-- Bottom-right actions: quiet text Dismiss + full-pill Open Guard -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOverlayBannerDismiss"
+                style="@style/Widget.MaterialComponents.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="44dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
+                android:text="@string/overlay_not_a_scam"
+                android:textColor="@color/guard_danger"
+                android:textStyle="bold" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnOverlayBannerOpen"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:minHeight="44dp"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="@string/popup_action_open_guard"
+                android:textColor="@color/white"
+                android:textStyle="bold"
+                app:backgroundTint="@color/guard_danger"
+                app:cornerRadius="@dimen/radius_pill" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

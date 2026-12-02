@@ -1,0 +1,702 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Tap-activated in-call Guard sidebar (Slide 5).
+  Slides in from the right edge over a dim scrim without replacing the active call.
+  Organized into 3 focused views (Verdict / Who? / Checks) plus a persistent EN | Twi switcher.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/sidebarSheet"
+    android:layout_width="@dimen/sidebar_width"
+    android:layout_height="match_parent"
+    android:layout_gravity="end"
+    android:layout_marginTop="12dp"
+    android:layout_marginBottom="12dp"
+    android:background="@drawable/bg_sidebar_sheet"
+    android:clickable="true"
+    android:elevation="16dp"
+    android:focusable="true"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/space_lg"
+    android:paddingTop="@dimen/space_lg"
+    android:paddingEnd="@dimen/space_lg"
+    android:paddingBottom="@dimen/space_md"
+    android:visibility="gone"
+    tools:visibility="visible">
+
+    <!-- Header: Guard identity + close button -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:id="@+id/ivSidebarLogo"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_shield_check"
+            app:tint="@color/guard_primary" />
+
+        <TextView
+            android:id="@+id/tvSidebarHeader"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:text="@string/sidebar_title"
+            android:textColor="@color/guard_primary"
+            android:textSize="@dimen/text_headline"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnSidebarClose"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/sidebar_close_desc"
+            android:padding="10dp"
+            android:src="@drawable/ic_close"
+            app:tint="@color/guard_text_muted" />
+    </LinearLayout>
+
+    <!-- Shown only when a second call (call waiting / on hold) is active alongside the current call -->
+    <LinearLayout
+        android:id="@+id/sidebarCallSwitcher"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:background="@drawable/bg_segmented_track"
+        android:orientation="horizontal"
+        android:padding="4dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/tabCallPrimary"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_segmented_active"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:text="@string/sidebar_call_current"
+            android:textColor="@color/guard_on_primary"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tabCallSecondary"
+            android:layout_width="0dp"
+            android:layout_height="34dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:text="@string/sidebar_call_waiting"
+            android:textColor="@color/guard_text_muted"
+            android:textSize="12sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 3-step segmented navigation: Verdict | Who? | Checks -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:background="@drawable/bg_segmented_track"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/tabSidebarVerdict"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_segmented_active"
+            android:gravity="center"
+            android:text="@string/sidebar_tab_verdict"
+            android:textColor="@color/guard_on_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tabSidebarWho"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/sidebar_tab_who"
+            android:textColor="@color/guard_text_muted"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tabSidebarChecks"
+            android:layout_width="0dp"
+            android:layout_height="38dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/sidebar_tab_checks"
+            android:textColor="@color/guard_text_muted"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Scrollable body so large font sizes (up to 200%) always fit comfortably -->
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="@dimen/space_md"
+        android:layout_weight="1"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <!-- PANEL 2: Verdict, reason, one primary action + report -->
+            <LinearLayout
+                android:id="@+id/panelSidebarVerdict"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/sidebarVerdictCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite"
+                    android:background="@drawable/bg_verdict_danger"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:id="@+id/ivSidebarVerdictIcon"
+                            android:layout_width="22dp"
+                            android:layout_height="22dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_danger"
+                            app:tint="@color/guard_danger" />
+
+                        <TextView
+                            android:id="@+id/tvSidebarVerdictBadge"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:textColor="@color/guard_danger"
+                            android:textSize="16sp"
+                            android:textStyle="bold"
+                            tools:text="DANGER  82" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/tvSidebarVerdictHeadline"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:textColor="@color/guard_text"
+                        android:textSize="@dimen/text_headline"
+                        android:textStyle="bold"
+                        tools:text="Likely scam call" />
+
+                    <TextView
+                        android:id="@+id/tvSidebarVerdictReason"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/guard_text_muted"
+                        android:textSize="@dimen/text_label"
+                        tools:text="Unknown number, risky SMS 3 min ago" />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSidebarHangUp"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:minHeight="@dimen/touch_target"
+                    android:text="@string/sidebar_hangup_verify"
+                    android:textColor="@color/guard_on_primary"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/guard_primary"
+                    app:cornerRadius="@dimen/radius_pill" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSidebarReport"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:minHeight="@dimen/touch_target"
+                    android:text="@string/sidebar_report_action"
+                    android:textColor="@color/guard_primary"
+                    app:cornerRadius="@dimen/radius_pill"
+                    app:strokeColor="@color/guard_border"
+                    app:strokeWidth="1dp" />
+
+                <!-- Inline reporting shortcode picker (MTN 419 / Telecel 292) -->
+                <LinearLayout
+                    android:id="@+id/reportChooserRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnReportMtn"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:minHeight="44dp"
+                        android:text="@string/sidebar_report_mtn"
+                        android:textColor="@color/guard_text"
+                        android:textSize="12sp"
+                        app:backgroundTint="@color/guard_surface_soft"
+                        app:cornerRadius="12dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnReportTelecel"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:minHeight="44dp"
+                        android:text="@string/sidebar_report_telecel"
+                        android:textColor="@color/guard_text"
+                        android:textSize="12sp"
+                        app:backgroundTint="@color/guard_surface_soft"
+                        app:cornerRadius="12dp" />
+                </LinearLayout>
+
+                <!-- Gentle pointer to the claim check -->
+                <LinearLayout
+                    android:id="@+id/btnGoToWho"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:background="@drawable/bg_sidebar_option"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingTop="10dp"
+                    android:paddingEnd="14dp"
+                    android:paddingBottom="10dp">
+
+                    <TextView
+                        android:id="@+id/tvGoToWho"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/sidebar_prompt_claim"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="→"
+                        android:textColor="@color/guard_primary"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- PANEL 3: Quick-pick claim verification (no audio needed) -->
+            <LinearLayout
+                android:id="@+id/panelSidebarWho"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvWhoTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/sidebar_prompt_claim"
+                    android:textColor="@color/guard_text"
+                    android:textSize="@dimen/text_headline"
+                    android:textStyle="bold" />
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/chipClaimMtn"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_sidebar_option"
+                        android:gravity="center"
+                        android:minHeight="52dp"
+                        android:padding="10dp"
+                        android:text="MTN"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/chipClaimTelecel"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_sidebar_option"
+                        android:gravity="center"
+                        android:minHeight="52dp"
+                        android:padding="10dp"
+                        android:text="Telecel"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/chipClaimAt"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_sidebar_option"
+                        android:gravity="center"
+                        android:minHeight="52dp"
+                        android:padding="10dp"
+                        android:text="AT"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/chipClaimBank"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_sidebar_option"
+                        android:gravity="center"
+                        android:minHeight="52dp"
+                        android:padding="10dp"
+                        android:text="My bank"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:id="@+id/chipClaimRelative"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_sidebar_option"
+                        android:gravity="center"
+                        android:minHeight="52dp"
+                        android:padding="10dp"
+                        android:text="A relative"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/chipClaimOther"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_sidebar_option"
+                        android:gravity="center"
+                        android:minHeight="52dp"
+                        android:padding="10dp"
+                        android:text="Other"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Immediate verification feedback card -->
+                <LinearLayout
+                    android:id="@+id/claimResultCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:accessibilityLiveRegion="polite"
+                    android:background="@drawable/bg_verdict_danger"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_lg"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvClaimResultTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/guard_danger"
+                        android:textSize="16sp"
+                        android:textStyle="bold"
+                        tools:text="Not an official MTN number" />
+
+                    <TextView
+                        android:id="@+id/tvClaimResultBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:lineSpacingExtra="2dp"
+                        android:textColor="@color/guard_text"
+                        android:textSize="14sp"
+                        tools:text="Hang up and call the official line yourself. Never share a PIN or OTP." />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- PANEL 4: Red-flag checklist + SMS check -->
+            <LinearLayout
+                android:id="@+id/panelSidebarChecks"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvChecksTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/sidebar_prompt_checklist"
+                    android:textColor="@color/guard_text"
+                    android:textSize="@dimen/text_headline"
+                    android:textStyle="bold" />
+
+                <!-- Check 1: Share a PIN or OTP -->
+                <LinearLayout
+                    android:id="@+id/rowCheckPin"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:background="@drawable/bg_sidebar_option"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <FrameLayout
+                        android:id="@+id/boxCheckPin"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:background="@drawable/bg_checkbox_unchecked">
+
+                        <ImageView
+                            android:id="@+id/icCheckPin"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_check"
+                            android:visibility="gone"
+                            app:tint="@color/white" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/tvCheckPin"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:text="Share a PIN or OTP"
+                        android:textColor="@color/guard_text"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Check 2: Dial a code -->
+                <LinearLayout
+                    android:id="@+id/rowCheckDial"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:background="@drawable/bg_sidebar_option"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <FrameLayout
+                        android:id="@+id/boxCheckDial"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:background="@drawable/bg_checkbox_unchecked">
+
+                        <ImageView
+                            android:id="@+id/icCheckDial"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_check"
+                            android:visibility="gone"
+                            app:tint="@color/white" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/tvCheckDial"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:text="Dial a code"
+                        android:textColor="@color/guard_text"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Check 3: Send money back -->
+                <LinearLayout
+                    android:id="@+id/rowCheckMoney"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:background="@drawable/bg_sidebar_option"
+                    android:gravity="center_vertical"
+                    android:minHeight="56dp"
+                    android:orientation="horizontal"
+                    android:padding="14dp">
+
+                    <FrameLayout
+                        android:id="@+id/boxCheckMoney"
+                        android:layout_width="24dp"
+                        android:layout_height="24dp"
+                        android:background="@drawable/bg_checkbox_unchecked">
+
+                        <ImageView
+                            android:id="@+id/icCheckMoney"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_check"
+                            android:visibility="gone"
+                            app:tint="@color/white" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/tvCheckMoney"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:text="Send money back"
+                        android:textColor="@color/guard_text"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <!-- Immediate red-flag escalation banner when any box is checked -->
+                <LinearLayout
+                    android:id="@+id/checklistAlertCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:accessibilityLiveRegion="polite"
+                    android:background="@drawable/bg_verdict_danger"
+                    android:orientation="vertical"
+                    android:padding="@dimen/space_md"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/tvChecklistAlertTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textColor="@color/guard_danger"
+                        android:textSize="15sp"
+                        android:textStyle="bold"
+                        tools:text="Stop — strong scam sign" />
+
+                    <TextView
+                        android:id="@+id/tvChecklistAlertBody"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="@color/guard_text"
+                        android:textSize="13sp"
+                        tools:text="No real MoMo agent or bank asks for this. Hang up now." />
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSidebarCheckSms"
+                    style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_lg"
+                    android:minHeight="@dimen/touch_target"
+                    android:text="@string/sidebar_check_sms"
+                    android:textColor="@color/guard_text"
+                    app:cornerRadius="@dimen/radius_md"
+                    app:icon="@drawable/ic_scan_text"
+                    app:iconGravity="textStart"
+                    app:iconTint="@color/guard_primary"
+                    app:strokeColor="@color/guard_primary"
+                    app:strokeWidth="1.5dp" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+
+    <!-- Persistent EN | Twi switcher -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:background="@drawable/bg_segmented_track"
+        android:orientation="horizontal"
+        android:padding="4dp">
+
+        <TextView
+            android:id="@+id/btnLangEnglish"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_segmented_active"
+            android:gravity="center"
+            android:text="@string/sidebar_lang_en"
+            android:textColor="@color/guard_on_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnLangTwi"
+            android:layout_width="0dp"
+            android:layout_height="40dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/sidebar_lang_twi"
+            android:textColor="@color/guard_text_muted"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+</LinearLayout>

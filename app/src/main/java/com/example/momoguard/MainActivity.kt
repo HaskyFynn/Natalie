@@ -282,6 +282,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (BuildConfig.DEBUG && intent?.data?.scheme == "momoguard") {
+            handleDebugPreviewUri(intent.data)
+            return
+        }
+
         if (intent?.action == Intent.ACTION_DIAL) {
             intent.data?.schemeSpecificPart
                 ?.takeIf { it.isNotBlank() }
@@ -304,6 +309,97 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, GuardToolsActivity::class.java).apply {
             putExtra("prefill_message", sharedText)
         })
+    }
+
+    private fun handleDebugPreviewUri(uri: Uri?) {
+        when (uri?.host) {
+            "preview" -> when (uri.pathSegments.firstOrNull()) {
+                "popup" -> {
+                    val state = uri.getQueryParameter("state") ?: "danger"
+                    val popupIntent = Intent(this, CallPopupActivity::class.java).apply {
+                        putExtra("phone_number", "+233 24 000 0000")
+                        when (state) {
+                            "safe" -> putExtra("mode", "demo_known")
+                            "watch" -> putExtra("mode", "demo_unknown")
+                            else -> {
+                                putExtra("mode", "demo_unknown")
+                                putExtra("pattern_title", "Likely scam call")
+                                putExtra("pattern_detail", "Risky SMS from this number 3 min ago. Do not send money or share a PIN.")
+                                putExtra("pattern_score", 82)
+                                putExtra("pattern_label", RiskLabel.Danger.name)
+                            }
+                        }
+                    }
+                    startActivity(popupIntent)
+                }
+                "sidebar" -> {
+                    val openNow = uri.getQueryParameter("open") == "1"
+                    val withWaiting = uri.getQueryParameter("waiting") == "1"
+                    startActivity(
+                        Intent(this, CallSessionActivity::class.java).apply {
+                            putExtra(CallSessionActivity.EXTRA_DEMO_MODE, true)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_NUMBER, "+233 24 000 0000")
+                            putExtra(CallSessionActivity.EXTRA_DEMO_SCORE, 82)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_LABEL, RiskLabel.Danger.name)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_OPEN_SIDEBAR, openNow)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_WAITING, withWaiting)
+                        }
+                    )
+                }
+                "overlay" -> {
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else {
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 24 000 0000",
+                            displayName = "+233 24 000 0000",
+                            knownContact = false,
+                            label = RiskLabel.Danger,
+                            score = 82,
+                            title = "Likely scam",
+                            detail = "Suspicious SMS matched with this unknown caller. Do not share a PIN."
+                        )
+                        // Send user to Home / stock Phone so they immediately see the overlay floating over other apps.
+                        moveTaskToBack(true)
+                    }
+                }
+                "callwaiting" -> {
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else {
+                        // Step 1: active saved-contact call (quiet green edge handle).
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 24 111 2233",
+                            displayName = "Mom",
+                            knownContact = true,
+                            label = RiskLabel.Safe,
+                            score = 10,
+                            title = "Saved contact",
+                            detail = "Saved in your contacts. Guard stays quiet during the call.",
+                            showBanner = false
+                        )
+                        // Step 2: incoming scam call arrives during the active call (call waiting).
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 50 267 9402",
+                            displayName = "+233 50 267 9402",
+                            knownContact = false,
+                            label = RiskLabel.Danger,
+                            score = 82,
+                            title = "Likely scam",
+                            detail = "Risky SMS matched 3 min ago. Do not hold your call to share a PIN.",
+                            showBanner = true,
+                            isCallWaiting = true
+                        )
+                        moveTaskToBack(true)
+                    }
+                }
+            }
+        }
     }
 
     private fun switchPage(page: HomePage) {

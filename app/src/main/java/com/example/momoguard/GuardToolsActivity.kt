@@ -102,6 +102,38 @@ class GuardToolsActivity : AppCompatActivity() {
             openPopup(number, mode = "demo_known", analysisText = safeSample)
         }
 
+        findViewById<Button>(R.id.btnDemoInCallSidebar).setOnClickListener {
+            val number = etNumber.text.toString().ifBlank { "+233 24 000 0000" }
+            startActivity(
+                Intent(this, CallSessionActivity::class.java).apply {
+                    putExtra(CallSessionActivity.EXTRA_DEMO_MODE, true)
+                    putExtra(CallSessionActivity.EXTRA_DEMO_NUMBER, number)
+                    putExtra(CallSessionActivity.EXTRA_DEMO_SCORE, 82)
+                    putExtra(CallSessionActivity.EXTRA_DEMO_LABEL, RiskLabel.Danger.name)
+                }
+            )
+        }
+
+        findViewById<Button>(R.id.btnDemoFloatingOverlay).setOnClickListener {
+            if (!GuardOverlayService.canDrawOverlays(this)) {
+                Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                return@setOnClickListener
+            }
+            val number = etNumber.text.toString().ifBlank { "+233 24 000 0000" }
+            GuardOverlayService.showCallAlert(
+                context = this,
+                number = number,
+                displayName = number,
+                knownContact = false,
+                label = RiskLabel.Danger,
+                score = 82,
+                title = "Likely scam",
+                detail = "Risky SMS from this number 3 min ago. Do not share a PIN or OTP."
+            )
+            Toast.makeText(this, R.string.overlay_started_toast, Toast.LENGTH_LONG).show()
+        }
+
         findViewById<Button>(R.id.btnSampleScam).setOnClickListener {
             etMessage.setText(scamSample)
             etMessage.setSelection(etMessage.text?.length ?: 0)

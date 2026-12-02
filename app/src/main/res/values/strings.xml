@@ -1,3 +1,93 @@
 <resources>
     <string name="app_name">MoMoGuard</string>
+
+    <!-- Call pop-up. Kept short for a 3-second read: one title, one reason, one action. -->
+    <string name="popup_unknown_number">Unknown number</string>
+
+    <string name="popup_title_saved">Saved contact</string>
+    <string name="popup_title_unknown">Unknown caller</string>
+    <string name="popup_title_repeated">Repeated unknown caller</string>
+    <string name="popup_title_scam">Likely scam call</string>
+    <string name="popup_title_possible_scam">Possible scam call</string>
+
+    <string name="popup_badge_known">Known number</string>
+    <string name="popup_badge_not_in_contacts">Not in contacts</string>
+    <string name="popup_badge_attempts">%1$d calls recently</string>
+    <string name="popup_badge_scam_risk">%1$d%% scam risk</string>
+    <string name="popup_badge_pattern">Pattern noticed</string>
+
+    <string name="popup_verdict_lower">Lower call risk</string>
+    <string name="popup_verdict_careful">Take the call carefully</string>
+    <string name="popup_verdict_repeated">Let it ring if unexpected</string>
+    <string name="popup_verdict_no_codes">Do not share codes</string>
+    <string name="popup_verdict_possible">Be careful with this call</string>
+
+    <string name="popup_reason_saved">Stay cautious only if the caller asks for a PIN, OTP or an urgent transfer.</string>
+    <string name="popup_reason_unknown">If they ask for security codes or a transfer, hang up and call the official line.</string>
+    <string name="popup_reason_repeated">This number keeps calling. Check any money request on the official line.</string>
+    <string name="popup_reason_pattern_fallback">Risky SMS from this number recently. Do not send money or share a PIN.</string>
+    <string name="popup_reason_single">%1$s.</string>
+    <string name="popup_reason_with_more">%1$s. Open Guard to see %2$d more.</string>
+
+    <string name="popup_footer_pattern">Matched with a recent risky SMS from this number.</string>
+    <string name="popup_footer_known">If this contact texts you, Guard checks it on this phone.</string>
+    <string name="popup_footer_unknown">If this caller texts you, Guard checks it on this phone.</string>
+    <string name="popup_footer_checking">Checking on this phone…</string>
+    <string name="popup_footer_done">Checked on this phone in %1$d ms</string>
+    <string name="popup_footer_failed">The on-phone check was unavailable this time.</string>
+
+    <string name="popup_action_open_guard">Open Guard</string>
+    <string name="popup_action_dismiss">Dismiss</string>
+
+    <!-- In-call screen and Guard sidebar -->
+    <string name="call_guard_handle_desc">Open MoMoGuard sidebar</string>
+    <string name="call_demo_badge">Demo call</string>
+    <string name="call_action_answer">Answer</string>
+    <string name="call_action_decline">Decline</string>
+    <string name="call_action_end">End call</string>
+    <string name="call_action_mute">Mute</string>
+    <string name="call_action_muted">Muted</string>
+    <string name="call_action_return">Back</string>
+    <string name="call_audio_route">Audio</string>
+
+    <string name="sidebar_title">Guard</string>
+    <string name="sidebar_close_desc">Close Guard sidebar</string>
+    <string name="sidebar_tab_verdict">Verdict</string>
+    <string name="sidebar_tab_who">Who?</string>
+    <string name="sidebar_tab_checks">Checks</string>
+
+    <string name="sidebar_hangup_verify">Hang up and verify</string>
+    <string name="sidebar_report_action">Report to 419 / 292</string>
+    <string name="sidebar_report_mtn">SMS 419 (MTN)</string>
+    <string name="sidebar_report_telecel">SMS 292 (Telecel)</string>
+    <string name="sidebar_prompt_claim">Who do they say they are?</string>
+    <string name="sidebar_prompt_checklist">Did they ask you to…</string>
+    <string name="sidebar_check_sms">Check an SMS</string>
+    <string name="sidebar_lang_en">English</string>
+    <string name="sidebar_lang_twi">Twi</string>
+
+    <string name="demo_in_call_sidebar">Preview in-call sidebar</string>
+
+    <!-- Grammarly-style floating overlay over stock Phone & SMS apps -->
+    <string name="overlay_launch_demo">Float Guard over Phone &amp; SMS</string>
+    <string name="overlay_stop_action">Stop floating Guard</string>
+    <string name="overlay_notif_channel">Floating MoMoGuard</string>
+    <string name="overlay_notif_title">MoMoGuard is protecting calls &amp; SMS</string>
+    <string name="overlay_notif_body">Tap the edge handle during any call or risky SMS to check it.</string>
+    <string name="overlay_permission_prompt">Allow MoMoGuard to display over your Phone and SMS apps, then tap again.</string>
+    <string name="overlay_started_toast">MoMoGuard is now floating — open Phone or Messages to see it in action.</string>
+    <string name="overlay_hangup_hint">Tap the red End Call button on your phone screen, then call the official line.</string>
+    <string name="overlay_banner_label">Scam Detection</string>
+    <string name="overlay_banner_waiting_label">Call waiting · Scam Detection</string>
+    <string name="overlay_not_a_scam">Dismiss</string>
+
+    <!-- Incoming call during an active call (call waiting) -->
+    <string name="call_waiting_badge">Incoming call waiting</string>
+    <string name="call_waiting_hold_answer">Hold &amp; Answer</string>
+    <string name="call_waiting_decline">Decline</string>
+    <string name="call_held_label">On hold · %1$s</string>
+    <string name="call_swap_action">Swap</string>
+    <string name="sidebar_call_current">Current call</string>
+    <string name="sidebar_call_waiting">Waiting call</string>
+    <string name="sidebar_call_held">On hold</string>
 </resources>

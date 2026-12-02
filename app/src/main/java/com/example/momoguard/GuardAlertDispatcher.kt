@@ -73,7 +73,17 @@ object GuardAlertDispatcher {
             NotificationManagerCompat.from(context).notify(message.id.toInt(), builder.build())
         }
 
-        if (analysis.label == RiskLabel.Danger || pattern != null) {
+        if (GuardOverlayService.canDrawOverlays(context)) {
+            GuardOverlayService.showSmsAlert(
+                context = context,
+                sender = message.sender,
+                address = message.address,
+                label = pattern?.severity ?: analysis.label,
+                score = analysis.score,
+                title = pattern?.title ?: if (analysis.label == RiskLabel.Danger) "Likely scam SMS" else "Check this SMS",
+                detail = detail
+            )
+        } else if (analysis.label == RiskLabel.Danger || pattern != null) {
             runCatching { context.startActivity(popupIntent) }
         }
     }
@@ -115,7 +125,20 @@ object GuardAlertDispatcher {
         if (canNotify(context)) {
             NotificationManagerCompat.from(context).notify(number.hashCode(), builder.build())
         }
-        runCatching { context.startActivity(popupIntent) }
+        if (GuardOverlayService.canDrawOverlays(context)) {
+            GuardOverlayService.showCallAlert(
+                context = context,
+                number = number,
+                displayName = PhoneDirectory.displayName(context, number),
+                knownContact = PhoneDirectory.trustedContact(context, number),
+                label = pattern.severity,
+                score = pattern.spamScore,
+                title = pattern.title,
+                detail = pattern.detail
+            )
+        } else {
+            runCatching { context.startActivity(popupIntent) }
+        }
     }
 
     private fun messagePopupIntent(

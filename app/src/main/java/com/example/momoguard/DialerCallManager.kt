@@ -18,6 +18,38 @@ data class AudioRouteOption(
     val selected: Boolean
 )
 
+/** Compact snapshot of a second call (either ringing via call waiting or currently on hold). */
+data class SecondaryCallSnapshot(
+    val displayName: String,
+    val number: String,
+    val knownContact: Boolean,
+    val warningTitle: String,
+    val warningDetail: String,
+    val warningLabel: RiskLabel,
+    val riskScore: Int,
+    val isRinging: Boolean
+) {
+    fun toCallUiSnapshot(): CallUiSnapshot = CallUiSnapshot(
+        displayName = displayName,
+        number = number,
+        stateLabel = if (isRinging) "Waiting call" else "On hold",
+        state = if (isRinging) Call.STATE_RINGING else Call.STATE_HOLDING,
+        knownContact = knownContact,
+        repeatedUnknownCaller = false,
+        warningTitle = warningTitle,
+        warningDetail = warningDetail,
+        warningLabel = warningLabel,
+        riskScore = riskScore,
+        recentContext = warningDetail,
+        canAnswer = isRinging,
+        canDecline = isRinging,
+        canEnd = !isRinging,
+        canToggleAudio = false,
+        muted = false,
+        audioRoutes = emptyList()
+    )
+}
+
 data class CallUiSnapshot(
     val displayName: String,
     val number: String,
@@ -28,14 +60,58 @@ data class CallUiSnapshot(
     val warningTitle: String,
     val warningDetail: String,
     val warningLabel: RiskLabel,
+    val riskScore: Int,
     val recentContext: String,
     val canAnswer: Boolean,
     val canDecline: Boolean,
     val canEnd: Boolean,
     val canToggleAudio: Boolean,
     val muted: Boolean,
-    val audioRoutes: List<AudioRouteOption>
+    val audioRoutes: List<AudioRouteOption>,
+    val waitingCall: SecondaryCallSnapshot? = null,
+    val heldCall: SecondaryCallSnapshot? = null
 )
+
+/**
+ * Pure multi-call risk & priority rules, kept separate from Android Telecom so they are unit-tested.
+ */
+object CallWaitingPolicy {
+    /** Returns the higher severity between an active call and an incoming waiting call. */
+    fun highestRisk(first: RiskLabel, second: RiskLabel?): RiskLabel {
+        if (second == null) return first
+        return if (second.ordinal > first.ordinal) second else first
+    }
+
+    /**
+     * Picks the primary call index from a list of Telecom call states:
+     * prefers ACTIVE, then DIALING/CONNECTING, then HOLDING, then RINGING.
+     */
+    fun pickPrimaryIndex(states: List<Int>): Int {
+        if (states.isEmpty()) return -1
+        val priority = listOf(
+            Call.STATE_ACTIVE,
+            Call.STATE_DIALING,
+            Call.STATE_CONNECTING,
+            Call.STATE_HOLDING,
+            Call.STATE_RINGING
+        )
+        for (target in priority) {
+            val idx = states.indexOfFirst { it == target }
+            if (idx >= 0) return idx
+        }
+        return 0
+    }
+
+    /** Picks the index of a second ringing call (call waiting) distinct from [primaryIndex]. */
+    fun pickWaitingIndex(states: List<Int>, primaryIndex: Int): Int {
+        return states.indices.firstOrNull { it != primaryIndex && states[it] == Call.STATE_RINGING } ?: -1
+    }
+
+    /** Picks the index of a second held call distinct from [primaryIndex]. */
+    fun pickHeldIndex(states: List<Int>, primaryIndex: Int): Int {
+        return states.indices.firstOrNull { it != primaryIndex && states[it] == Call.STATE_HOLDING } ?: -1
+    }
+}
 
 object DialerCallManager {
 
@@ -45,7 +121,7 @@ object DialerCallManager {
 
     private var appContext: Context? = null
     private var inCallService: InCallService? = null
-    private var currentCall: Call? = null
+    private val trackedCalls = mutableListOf<Call>()
     private var callAudioState: CallAudioState? = null
     private var currentEndpoint: CallEndpoint? = null
     private var availableEndpoints: List<CallEndpoint> = emptyList()
@@ -81,10 +157,9 @@ object DialerCallManager {
     }
 
     fun onCallAdded(call: Call) {
-        if (currentCall !== call) {
-            currentCall?.unregisterCallback(callCallback)
-            currentCall = call
-            currentCall?.registerCallback(callCallback)
+        if (trackedCalls.none { it === call }) {
+            call.registerCallback(callCallback)
+            trackedCalls += call
         }
 
         val context = appContext
@@ -111,12 +186,14 @@ object DialerCallManager {
     }
 
     fun onCallRemoved(call: Call) {
-        if (currentCall === call) {
-            currentCall?.unregisterCallback(callCallback)
-            currentCall = null
-            callAudioState = null
-            currentEndpoint = null
-            availableEndpoints = emptyList()
+        val removed = trackedCalls.removeAll { it === call }
+        if (removed) {
+            call.unregisterCallback(callCallback)
+            if (trackedCalls.isEmpty()) {
+                callAudioState = null
+                currentEndpoint = null
+                availableEndpoints = emptyList()
+            }
             notifyListeners()
         }
     }
@@ -152,16 +229,33 @@ object DialerCallManager {
         listeners -= listener
     }
 
+    fun hasActiveCall(): Boolean = trackedCalls.isNotEmpty()
+
     fun answer() {
-        currentCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
+        primaryCall()?.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
 
     fun decline() {
-        currentCall?.reject(false, null)
+        primaryCall()?.reject(false, null)
     }
 
     fun end() {
-        currentCall?.disconnect()
+        primaryCall()?.disconnect()
+    }
+
+    /** Answers a second ringing call; Telecom automatically places the active call on hold. */
+    fun answerWaitingCall() {
+        waitingCall()?.answer(VideoProfile.STATE_AUDIO_ONLY)
+    }
+
+    /** Declines only the incoming call waiting without touching the ongoing active call. */
+    fun declineWaitingCall() {
+        waitingCall()?.reject(false, null)
+    }
+
+    /** Swaps the held call back to active (Telecom puts the current active call on hold). */
+    fun swapCalls() {
+        heldCall()?.unhold()
     }
 
     fun toggleMute() {
@@ -202,19 +296,48 @@ object DialerCallManager {
         listeners.toList().forEach { it.onCallChanged(snapshot) }
     }
 
-    private fun snapshot(): CallUiSnapshot? {
-        val call = currentCall ?: return null
+    @Suppress("DEPRECATION")
+    private fun callStates(): List<Int> = trackedCalls.map { it.state }
+
+    private fun primaryCall(): Call? {
+        val idx = CallWaitingPolicy.pickPrimaryIndex(callStates())
+        return trackedCalls.getOrNull(idx)
+    }
+
+    private fun waitingCall(): Call? {
+        val states = callStates()
+        val primaryIdx = CallWaitingPolicy.pickPrimaryIndex(states)
+        val waitingIdx = CallWaitingPolicy.pickWaitingIndex(states, primaryIdx)
+        return trackedCalls.getOrNull(waitingIdx)
+    }
+
+    private fun heldCall(): Call? {
+        val states = callStates()
+        val primaryIdx = CallWaitingPolicy.pickPrimaryIndex(states)
+        val heldIdx = CallWaitingPolicy.pickHeldIndex(states, primaryIdx)
+        return trackedCalls.getOrNull(heldIdx)
+    }
+
+    private data class CallerRiskInfo(
+        val displayName: String,
+        val number: String,
+        val knownContact: Boolean,
+        val repeatedUnknownCaller: Boolean,
+        val warningLabel: RiskLabel,
+        val warningTitle: String,
+        val warningDetail: String,
+        val riskScore: Int,
+        val recentContext: String
+    )
+
+    private fun assessCall(call: Call): CallerRiskInfo {
         val context = appContext
         val number = canonicalNumber(call)
         val contact = context?.let { PhoneDirectory.findContact(it, number) } ?: PhoneDirectory.findContact(number)
         val knownContact = context?.let { PhoneDirectory.trustedContact(it, number) } ?: PhoneDirectory.trustedContact(number)
         val signal = context?.let { CallHistoryRepository.loadSignal(it, number) } ?: CallSignal(0, 0)
         val messagePattern = context?.let {
-            GuardPatternDetector.patternForIncomingCall(
-                it,
-                number,
-                System.currentTimeMillis()
-            )
+            GuardPatternDetector.patternForIncomingCall(it, number, System.currentTimeMillis())
         }
         val repeatedUnknownCaller = !knownContact && signal.totalCalls > 1
 
@@ -239,6 +362,44 @@ object DialerCallManager {
             repeatedUnknownCaller -> "This number has already tried to reach you recently. Let the caller prove context before you trust urgent instructions."
             else -> "MoMoGuard does not recognize this caller. Be careful with reversal claims, OTP requests, and transfer pressure."
         }
+        val riskScore = when {
+            messagePattern != null -> messagePattern.spamScore
+            knownContact -> 10
+            signal.missedCalls >= 2 -> 76
+            repeatedUnknownCaller -> 60
+            else -> 52
+        }
+
+        return CallerRiskInfo(
+            displayName = contact?.name ?: number.ifBlank { "Unknown caller" },
+            number = number.ifBlank { "Private number" },
+            knownContact = knownContact,
+            repeatedUnknownCaller = repeatedUnknownCaller,
+            warningLabel = warningLabel,
+            warningTitle = warningTitle,
+            warningDetail = warningDetail,
+            riskScore = riskScore,
+            recentContext = recentContext(signal, messagePattern)
+        )
+    }
+
+    private fun toSecondary(call: Call, isRinging: Boolean): SecondaryCallSnapshot {
+        val info = assessCall(call)
+        return SecondaryCallSnapshot(
+            displayName = info.displayName,
+            number = info.number,
+            knownContact = info.knownContact,
+            warningTitle = info.warningTitle,
+            warningDetail = info.warningDetail,
+            warningLabel = info.warningLabel,
+            riskScore = info.riskScore,
+            isRinging = isRinging
+        )
+    }
+
+    private fun snapshot(): CallUiSnapshot? {
+        val call = primaryCall() ?: return null
+        val info = assessCall(call)
 
         @Suppress("DEPRECATION")
         val state = call.state
@@ -253,23 +414,29 @@ object DialerCallManager {
             else -> "Call"
         }
 
+        val waiting = waitingCall()?.let { toSecondary(it, isRinging = true) }
+        val held = heldCall()?.let { toSecondary(it, isRinging = false) }
+
         return CallUiSnapshot(
-            displayName = contact?.name ?: number.ifBlank { "Unknown caller" },
-            number = number.ifBlank { "Private number" },
+            displayName = info.displayName,
+            number = info.number,
             stateLabel = stateLabel,
             state = state,
-            knownContact = knownContact,
-            repeatedUnknownCaller = repeatedUnknownCaller,
-            warningTitle = warningTitle,
-            warningDetail = warningDetail,
-            warningLabel = warningLabel,
-            recentContext = recentContext(signal, messagePattern),
+            knownContact = info.knownContact,
+            repeatedUnknownCaller = info.repeatedUnknownCaller,
+            warningTitle = info.warningTitle,
+            warningDetail = info.warningDetail,
+            warningLabel = info.warningLabel,
+            riskScore = info.riskScore,
+            recentContext = info.recentContext,
             canAnswer = state == Call.STATE_RINGING,
             canDecline = state == Call.STATE_RINGING,
             canEnd = state != Call.STATE_DISCONNECTED,
             canToggleAudio = state == Call.STATE_ACTIVE || state == Call.STATE_DIALING || state == Call.STATE_CONNECTING,
             muted = callAudioState?.isMuted == true,
-            audioRoutes = buildAudioRoutes()
+            audioRoutes = buildAudioRoutes(),
+            waitingCall = waiting,
+            heldCall = held
         )
     }
 

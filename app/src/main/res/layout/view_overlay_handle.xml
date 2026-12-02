@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Grammarly-style draggable floating edge handle.
+  Docks on the right edge of the screen over the stock Phone / SMS apps without blocking touches.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/overlayHandleRoot"
+    android:layout_width="40dp"
+    android:layout_height="72dp"
+    android:contentDescription="@string/call_guard_handle_desc">
+
+    <LinearLayout
+        android:id="@+id/overlayHandlePill"
+        android:layout_width="34dp"
+        android:layout_height="64dp"
+        android:layout_gravity="end|center_vertical"
+        android:background="@drawable/bg_sidebar_handle"
+        android:elevation="8dp"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="2dp">
+
+        <ImageView
+            android:id="@+id/ivOverlayHandleIcon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_shield_check"
+            app:tint="@color/guard_on_primary" />
+    </LinearLayout>
+</FrameLayout>

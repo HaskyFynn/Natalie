@@ -27,7 +27,7 @@
                 android:layout_height="44dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_scan_text"
-                android:tint="@color/guard_accent" />
+                app:tint="@color/guard_primary_soft" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -371,6 +371,35 @@
                     app:iconTint="@color/guard_safe"
                     app:strokeColor="@color/guard_border" />
             </LinearLayout>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDemoInCallSidebar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="@color/guard_primary"
+                android:text="@string/demo_in_call_sidebar"
+                android:textColor="@color/guard_on_primary"
+                android:textStyle="bold"
+                app:cornerRadius="@dimen/radius_pill"
+                app:icon="@drawable/ic_phone_guard"
+                app:iconGravity="textStart"
+                app:iconTint="@color/guard_on_primary" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDemoFloatingOverlay"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="@string/overlay_launch_demo"
+                android:textColor="@color/guard_primary"
+                android:textStyle="bold"
+                app:cornerRadius="@dimen/radius_pill"
+                app:icon="@drawable/ic_shield_check"
+                app:iconGravity="textStart"
+                app:iconTint="@color/guard_primary"
+                app:strokeColor="@color/guard_primary" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

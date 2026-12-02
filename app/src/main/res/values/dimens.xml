@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MoMoGuard design tokens. Mirror these in Figma so designs and code share one scale.
+  Spacing follows a 4dp grid; type sizes are in sp so they scale with the user's font size.
+-->
+<resources>
+    <!-- Spacing -->
+    <dimen name="space_xs">4dp</dimen>
+    <dimen name="space_sm">8dp</dimen>
+    <dimen name="space_md">12dp</dimen>
+    <dimen name="space_lg">16dp</dimen>
+    <dimen name="space_xl">20dp</dimen>
+    <dimen name="space_2xl">24dp</dimen>
+
+    <!-- Corner radii -->
+    <dimen name="radius_sm">8dp</dimen>
+    <dimen name="radius_md">16dp</dimen>
+    <dimen name="radius_lg">24dp</dimen>
+    <dimen name="radius_pill">100dp</dimen>
+
+    <!-- Type scale -->
+    <dimen name="text_title">22sp</dimen>
+    <dimen name="text_headline">18sp</dimen>
+    <dimen name="text_body">16sp</dimen>
+    <dimen name="text_label">14sp</dimen>
+    <dimen name="text_caption">13sp</dimen>
+
+    <!-- Sizes -->
+    <dimen name="touch_target">52dp</dimen>
+    <dimen name="status_icon_container">48dp</dimen>
+    <dimen name="status_icon">24dp</dimen>
+    <dimen name="sidebar_width">312dp</dimen>
+</resources>

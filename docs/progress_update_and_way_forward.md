@@ -1,0 +1,73 @@
+ # MoMoGuard 2.0 — Progress Update & Way Forward
+
+**Author:** Peniel Agyemang (Research Assistant, Responsible AI Lab — RAIL)  
+**Date:** December 2026  
+**Repository:** `Natalie` (`com.example.momoguard`)
+
+---
+
+## 1. Progress Over the Past Week (Mapped to Slides 3–7)
+
+### Build, Audit & Architecture
+- **Built and verified MoMoGuard 1.0 from source:** debug APK compiles and runs cleanly on Android emulator (`:app:assembleDebug`).
+- **Completed first-pass code audit (Slide 4):** confirmed the TinyBERT INT8 model runs on-device, call screening is non-blocking, and the 5-minute call–SMS pattern detector is clean; documented high-priority gaps (tokenizer casing bug, unused risk-signal table, plain-text local storage cap).
+- **Clarified the core UX direction:** MoMoGuard 2.0 will operate as a **Grammarly-style background companion** that hovers over the phone's **default Phone and SMS apps** via an unobtrusive edge handle and top floating alert card, rather than forcing users to replace their familiar dialer or messaging app.
+
+### UI Design System & Prototypes Implemented
+- **Shared design tokens established** (`res/values/dimens.xml`, `res/values/colors.xml`): 4 dp spacing scale, rounded tonal surfaces, scalable `sp` typography, and a calm green-and-white daylight palette aligned with RAIL branding (WCAG AA+ contrast across all screens, inspired by Google Pixel's Gemini Nano Scam Detection cards).
+- **Call Pop-up redesigned for a 3-second read (Slide 6):**
+  - Top-pinned, non-dimmed card capped at 60% height so it **never covers Answer or Decline**.
+  - **Icon + word + colour** paired across `Safe`, `Watch`, and `Danger` states (shield, warning triangle, red stop octagon).
+  - One headline, one top reason, one primary pill action (**Open Guard**) plus quiet **Dismiss**.
+  - Dual-pulse haptic vibration on `Danger` and layout support up to **200% system font scale**.
+  - Fixed two 1.0 logic bugs: calm text can no longer downgrade an existing scam alert, and the matched-SMS footer is preserved.
+- **Tap-activated In-Call Guard Sidebar built (Slide 5):**
+  - Collapsed right-edge **handle** (crimson on `Danger`, green/teal otherwise) that slides open into a focused 3-tab companion:
+    1. **Verdict:** risk level + score, one-sentence reason, **`Hang up and verify`**, and inline **`Report to 419 / 292`** (launches pre-filled SMS to MTN `419` or Telecel `292`).
+    2. **Who? (claim check):** 6 quick-pick caller identity chips (`MTN`, `Telecel`, `AT`, `My bank`, `A relative`, `Other`) that verify claims with **zero call audio needed** and live-escalate impersonation attempts.
+    3. **Checks (red-flag checklist):** `Share a PIN or OTP`, `Dial a code`, `Send money back` — checking any item vibrates briefly, escalates the live verdict to `Danger`, and provides a **`Check an SMS`** shortcut.
+  - Wired a live **`English | Twi`** toggle (draft Twi copy flagged for native-speaker review).
+- **Grammarly-style Floating Overlay Service (`GuardOverlayService`) built:**
+  - Uses `SYSTEM_ALERT_WINDOW` + `WindowManager` (`TYPE_APPLICATION_OVERLAY`) and an event-driven foreground service so the **draggable edge handle**, **Pixel-inspired top scam banner**, and **slide-out Guard sidebar** hover directly over the stock Phone and SMS apps.
+  - **Strictly call- and alert-scoped (never always-on while idle):** the edge handle appears only when a call rings or connects (`GuardCallScreeningService` / `PhoneStateReceiver`) and tears down automatically when the call ends (`EXTRA_STATE_IDLE`). Risky SMS messages (`SmsReceiver` / `GuardAlertDispatcher`) float only the top alert card and clean up as soon as it is dismissed.
+  - **Call-waiting (2nd incoming call during an active call) support:** both the floating overlay (`GuardOverlayService` + `PhoneStateReceiver`) and default-dialer path (`DialerCallManager` + `CallSessionActivity`) now track active, waiting, and held calls separately—elevating the edge handle to the highest active risk, showing a `"Call waiting · Scam Detection"` card with `Decline` / `Hold & Answer` / `Swap`, and unlocking a **`Current call | Waiting call`** switcher with isolated per-caller checklist state inside the sidebar.
+  - Added an interactive demo trigger in **Guard Tools** so the overlay can be tested immediately over the default dialer and messages apps without a SIM.
+- **Audit High-Priority Fix #1 — Tokenizer & Risk-Signal Scoring (Slide 4):**
+  - Verified `BertWordPieceTokenizer` lowercasing + accent stripping so capitalised scam cues (`PIN`, `MoMo`, `Send`, `URGENT`) no longer collapse to `[UNK]`.
+  - Built `RiskSignalScorer` combining TinyBERT ONNX probabilities with deterministic mobile-money scam signals (PIN/OTP requests, APK download links, fake reversals, USSD dial prompts, urgency, external links, reward bait) so obvious scams never slip below `Watch`.
+  - Expanded unit tests in `MomoGuardAnalyzerTest` (`9 passed, 0 failed`).
+
+---
+
+## 2. Way Forward: Upcoming Week & Next Weeks
+
+### Upcoming Week (Immediate Priorities)
+1. **End-to-End Floating Overlay Testing over Stock Phone & SMS Apps:**
+   - Test the floating edge handle, top scam card, and sidebar over Google Phone and Google Messages on a real SIM-equipped Android phone.
+   - Verify touch pass-through (Answer/Decline and keyboard never blocked) and clean auto-dismissal when calls end.
+2. **Figma Tokens & High-Fidelity Handoff (Target: 18 Dec):**
+   - Mirror the updated green-and-white daylight tokens and Pixel-inspired tonal card styles into Figma alongside the written audit report and build-on decision.
+3. **Twi Language Review & Pop-up Parity:**
+   - Review draft Twi copy with native speakers and extend the `English | Twi` toggle to the floating banner and call pop-up.
+
+### Weeks 2–3 (Feasibility Spikes & Device Hardening)
+4. **OEM Device Matrix & 7-Day Background Survival (Tecno / Infinix / Itel):**
+   - Test overlay permissions (`SYSTEM_ALERT_WINDOW`), `CallScreeningService` invocation, and foreground-service survival on budget Android ROMs (HiOS / XOS battery-optimization behaviour).
+5. **SMS Link & APK Flagging + USSD Visibility Spike:**
+   - Detect suspicious URLs and `.apk` download links in incoming SMS and surface them inside the floating overlay card.
+   - Evaluate USSD prompt visibility options and confirm whether checklist guidance alone or an optional accessibility check is safer and more reliable.
+6. **Twi Language Review & Expansion:**
+   - Review draft Twi copy with native speakers and extend the `English | Twi` toggle across both the floating pop-up banner and the sidebar.
+
+### Weeks 4+ (Storage Rework, Model Retrain & Pilot Prep)
+7. **Privacy-First Storage Rework (Audit High #3):**
+   - Replace plain-text `SharedPreferences` message duplication (120-message cap) with minimal, encrypted/hashed metadata kept only for the 5-minute call–SMS correlation window.
+8. **Model Retrain & Automated Test Suite:**
+   - Integrate Natalie's training scripts and dataset to retrain TinyBERT with fixed tokenization, and add automated unit tests for tokenization, scoring, and call–SMS pattern detection ahead of the April 2027 MVP and pilot drills.
+
+---
+
+## 3. What Is Needed to Unblock Upcoming Milestones
+- **Test hardware:** 1 budget SIM-equipped phone immediately, expanding to 2–3 devices (Tecno / Infinix / Itel) for the OEM survival spike.
+- **ML assets from MoMoGuard 1.0:** training scripts, dataset, and tokenizer configuration from Natalie.
+- **Governance & approvals:** agreement on repository ownership/credit and ethics/data-protection guidance for message handling and pilot drills.
