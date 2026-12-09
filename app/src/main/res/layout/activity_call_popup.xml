@@ -115,6 +115,31 @@
                 android:textColor="@color/guard_text"
                 android:textSize="@dimen/text_body"
                 tools:text="If they ask for security codes or a transfer, hang up and call the official line." />
+
+            <!-- Proposal 3: 1-tap Twi audio warning on Danger -->
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPopupListenTwi"
+                style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="40dp"
+                android:paddingStart="12dp"
+                android:paddingEnd="14dp"
+                android:text="@string/listen_twi_action"
+                android:textColor="@color/guard_danger"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                app:cornerRadius="@dimen/radius_pill"
+                app:icon="@drawable/ic_volume_up"
+                app:iconGravity="textStart"
+                app:iconPadding="6dp"
+                app:iconSize="16dp"
+                app:iconTint="@color/guard_danger"
+                app:strokeColor="@color/guard_danger"
+                app:strokeWidth="1dp"
+                tools:visibility="visible" />
         </LinearLayout>
 
         <!-- Footer: quiet reassurance that checks run on the phone -->

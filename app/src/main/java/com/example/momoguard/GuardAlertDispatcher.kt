@@ -25,7 +25,10 @@ object GuardAlertDispatcher {
         if (analysis.label == RiskLabel.Safe) return
 
         ensureChannels(context)
-        val popupIntent = messagePopupIntent(context, message, analysis, pattern)
+        val scamType = pattern?.scamType?.takeIf { it != ScamType.None }
+            ?: analysis.scamType.takeIf { it != ScamType.None }
+            ?: ScamType.GeneralScam
+        val popupIntent = messagePopupIntent(context, message, analysis, pattern, scamType)
         val threadIntent = PendingIntent.getActivity(
             context,
             message.id.toInt(),
@@ -35,12 +38,13 @@ object GuardAlertDispatcher {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val scamLabel = scamType.label(twi = false).ifBlank { "Possible scam" }
         val title = when {
-            pattern != null -> "${pattern.title} - ${analysis.score}% spam risk"
-            analysis.label == RiskLabel.Danger -> "Likely scam message - ${analysis.score}% spam risk"
-            else -> "Check this message - ${analysis.score}% spam risk"
+            pattern != null -> pattern.title
+            analysis.label == RiskLabel.Danger -> "Danger · $scamLabel"
+            else -> "Watch · $scamLabel"
         }
-        val detail = pattern?.detail ?: analysis.tags.joinToString(separator = " - ")
+        val detail = pattern?.detail ?: analysis.tags.joinToString(separator = " · ")
         val popupPendingIntent = PendingIntent.getActivity(
             context,
             (message.id + 1).toInt(),
@@ -73,16 +77,22 @@ object GuardAlertDispatcher {
             NotificationManagerCompat.from(context).notify(message.id.toInt(), builder.build())
         }
 
+        val effectiveLabel = pattern?.severity ?: analysis.label
         if (GuardOverlayService.canDrawOverlays(context)) {
-            GuardOverlayService.showSmsAlert(
-                context = context,
-                sender = message.sender,
-                address = message.address,
-                label = pattern?.severity ?: analysis.label,
-                score = analysis.score,
-                title = pattern?.title ?: if (analysis.label == RiskLabel.Danger) "Likely scam SMS" else "Check this SMS",
-                detail = detail
-            )
+            // Proposal 1: only interrupt over other apps for High-confidence Danger SMS;
+            // Watch SMS stays in the quiet notification tray so users don't get alert fatigue.
+            if (effectiveLabel == RiskLabel.Danger) {
+                GuardOverlayService.showSmsAlert(
+                    context = context,
+                    sender = message.sender,
+                    address = message.address,
+                    label = effectiveLabel,
+                    score = analysis.score,
+                    title = scamType.headline(twi = false).ifBlank { "Likely scam SMS" },
+                    detail = detail,
+                    scamType = scamType
+                )
+            }
         } else if (analysis.label == RiskLabel.Danger || pattern != null) {
             runCatching { context.startActivity(popupIntent) }
         }
@@ -94,6 +104,7 @@ object GuardAlertDispatcher {
         pattern: CrossChannelPattern
     ) {
         ensureChannels(context)
+        val scamType = pattern.scamType.takeIf { it != ScamType.None } ?: ScamType.GeneralScam
         val popupIntent = Intent(context, CallPopupActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("phone_number", number)
@@ -103,6 +114,7 @@ object GuardAlertDispatcher {
             putExtra("pattern_detail", pattern.detail)
             putExtra("pattern_score", pattern.spamScore)
             putExtra("pattern_label", pattern.severity.name)
+            putExtra("scam_type", scamType.name)
         }
         val popupPendingIntent = PendingIntent.getActivity(
             context,
@@ -134,7 +146,9 @@ object GuardAlertDispatcher {
                 label = pattern.severity,
                 score = pattern.spamScore,
                 title = pattern.title,
-                detail = pattern.detail
+                detail = pattern.detail,
+                showBanner = pattern.severity == RiskLabel.Danger,
+                scamType = scamType
             )
         } else {
             runCatching { context.startActivity(popupIntent) }
@@ -145,7 +159,8 @@ object GuardAlertDispatcher {
         context: Context,
         message: GuardMessage,
         analysis: FraudAnalysis,
-        pattern: CrossChannelPattern?
+        pattern: CrossChannelPattern?,
+        scamType: ScamType
     ): Intent {
         return Intent(context, MessageAlertActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -154,8 +169,9 @@ object GuardAlertDispatcher {
             putExtra("body", message.body)
             putExtra("score", analysis.score)
             putExtra("label", analysis.label.name)
+            putExtra("scam_type", scamType.name)
             putExtra("detail", pattern?.detail ?: analysis.tags.joinToString(separator = "\n") { "- $it" })
-            putExtra("title", pattern?.title ?: "Likely scam message")
+            putExtra("title", pattern?.title ?: scamType.headline(twi = false).ifBlank { "Likely scam message" })
         }
     }
 

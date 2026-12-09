@@ -20,16 +20,14 @@ import androidx.core.view.ViewCompat
 import com.google.android.material.button.MaterialButton
 
 /**
- * Controller for the tap-activated Guard sidebar (Slide 5).
+ * Controller for the tap-activated Guard sidebar (Slide 5 + Proposals 1, 3, 4).
  *
  * Works both inside CallSessionActivity and inside GuardOverlayService (floating over the
- * default Phone or SMS app). Supports both single-call sessions and call waiting / held calls
- * via an optional 2-call switcher with isolated claim/checklist state per caller.
- *
- * Slides out into three focused panels:
- *  1. Verdict: risk level, short reason, Hang up and verify, Report to 419 / 292.
- *  2. Who?: quick-pick caller claim check (MTN, Telecel, AT, My bank, A relative, Other).
- *  3. Checks: 3-item scam red-flag checklist that escalates the verdict live + SMS check.
+ * default Phone or SMS app). Supports:
+ *  - Single-call & call-waiting / held-call 2-call switcher with isolated per-caller state.
+ *  - Proposal 1 & 3: polymorphic Danger icon per [ScamType] + local scam name (replacing raw %)
+ *    derived from SMS/call context, Who? claim taps, and Checks taps, plus 1-tap Twi audio alert.
+ *  - Proposal 4: One-Tap Callback (`Hang up and call MTN` -> ends call & dials 100 / dialer fallback).
  */
 class InCallGuardSidebar(
     private val context: Context,
@@ -37,7 +35,8 @@ class InCallGuardSidebar(
     private val onHangUp: () -> Unit,
     private val onCheckSms: (String) -> Unit,
     private val onClosed: (() -> Unit)? = null,
-    private val onEffectiveRiskChanged: ((RiskLabel, Int) -> Unit)? = null
+    private val onEffectiveRiskChanged: ((RiskLabel, Int) -> Unit)? = null,
+    private val onOneTapCallback: ((CallbackTarget) -> Unit)? = null
 ) {
 
     enum class Tab { Verdict, Who, Checks }
@@ -66,6 +65,8 @@ class InCallGuardSidebar(
         val promptClaim: String,
         val promptChecklist: String,
         val checkSms: String,
+        val listenTwi: String,
+        val listenTwiSpeaking: String,
         val labelDanger: String,
         val labelWatch: String,
         val labelSafe: String,
@@ -77,8 +78,6 @@ class InCallGuardSidebar(
         val checkMoney: String,
         val redFlagTitle: String,
         val redFlagBody: String,
-        val redFlagVerdictHeadline: String,
-        val redFlagVerdictReason: String,
         val claimOfficialTitle: (String) -> String,
         val claimOfficialBody: (String) -> String,
         val claimBankTitle: String,
@@ -114,7 +113,9 @@ class InCallGuardSidebar(
     private val tvVerdictBadge: TextView = root.findViewById(R.id.tvSidebarVerdictBadge)
     private val tvVerdictHeadline: TextView = root.findViewById(R.id.tvSidebarVerdictHeadline)
     private val tvVerdictReason: TextView = root.findViewById(R.id.tvSidebarVerdictReason)
+    private val btnListenTwi: MaterialButton = root.findViewById(R.id.btnSidebarListenTwi)
     private val btnHangUp: MaterialButton = root.findViewById(R.id.btnSidebarHangUp)
+    private val tvHangUpSub: TextView = root.findViewById(R.id.tvSidebarHangUpSub)
     private val btnReport: MaterialButton = root.findViewById(R.id.btnSidebarReport)
     private val reportChooserRow: View = root.findViewById(R.id.reportChooserRow)
     private val btnReportMtn: MaterialButton = root.findViewById(R.id.btnReportMtn)
@@ -134,6 +135,8 @@ class InCallGuardSidebar(
     private val claimResultCard: LinearLayout = root.findViewById(R.id.claimResultCard)
     private val tvClaimResultTitle: TextView = root.findViewById(R.id.tvClaimResultTitle)
     private val tvClaimResultBody: TextView = root.findViewById(R.id.tvClaimResultBody)
+    private val btnClaimOneTapCallback: MaterialButton = root.findViewById(R.id.btnClaimOneTapCallback)
+    private val tvClaimCallbackSubtitle: TextView = root.findViewById(R.id.tvClaimCallbackSubtitle)
 
     private val tvChecksTitle: TextView = root.findViewById(R.id.tvChecksTitle)
     private val rowCheckPin: View = root.findViewById(R.id.rowCheckPin)
@@ -159,10 +162,18 @@ class InCallGuardSidebar(
     private val btnLangEnglish: TextView = root.findViewById(R.id.btnLangEnglish)
     private val btnLangTwi: TextView = root.findViewById(R.id.btnLangTwi)
 
+    private val twiAudioPlayer = TwiAudioAlertPlayer(context) { speaking ->
+        btnListenTwi.post {
+            val copy = copyFor(language)
+            btnListenTwi.text = if (speaking) copy.listenTwiSpeaking else copy.listenTwi
+        }
+    }
+
     private var primarySnapshot: CallUiSnapshot? = null
     private var secondarySnapshot: CallUiSnapshot? = null
     private var inspectingSecondary: Boolean = false
     private val checkStates = mutableMapOf<String, CallCheckState>()
+    private var currentEffectiveScamType: ScamType = ScamType.None
 
     private var activeTab: Tab = Tab.Verdict
     private var language: Language = Language.English
@@ -228,6 +239,7 @@ class InCallGuardSidebar(
     }
 
     fun close() {
+        twiAudioPlayer.stop()
         if (!isOpen) return
         isOpen = false
         val width = sheet.width.takeIf { it > 0 }?.toFloat()
@@ -250,6 +262,10 @@ class InCallGuardSidebar(
         handleTouch.animate().alpha(1f).setDuration(150L).start()
     }
 
+    fun release() {
+        twiAudioPlayer.release()
+    }
+
     private fun activeSnapshot(): CallUiSnapshot? {
         return if (inspectingSecondary && secondarySnapshot != null) secondarySnapshot else primarySnapshot
     }
@@ -270,6 +286,21 @@ class InCallGuardSidebar(
         return checkStateFor(snapshot, inspectingSecondary && secondarySnapshot != null)
     }
 
+    private fun activeCallbackTarget(): CallbackTarget? {
+        val claim = activeCheckState()?.selectedClaim ?: return null
+        val simOp = OneTapCallbackHelper.detectSimOperatorName(context)
+        return OneTapCallbackHelper.resolveTarget(claim, simOp)
+    }
+
+    private fun executeCallback(target: CallbackTarget) {
+        close()
+        if (onOneTapCallback != null) {
+            onOneTapCallback.invoke(target)
+        } else {
+            OneTapCallbackHelper.hangUpAndDial(context, target.dialNumber)
+        }
+    }
+
     private fun bindInteractions() {
         handleTouch.setOnClickListener { open() }
         scrim.setOnClickListener { close() }
@@ -280,6 +311,7 @@ class InCallGuardSidebar(
                 inspectingSecondary = false
                 reportPickerVisible = false
                 reportChooserRow.visibility = View.GONE
+                twiAudioPlayer.stop()
                 renderActiveCallState()
             }
         }
@@ -288,6 +320,7 @@ class InCallGuardSidebar(
                 inspectingSecondary = true
                 reportPickerVisible = false
                 reportChooserRow.visibility = View.GONE
+                twiAudioPlayer.stop()
                 renderActiveCallState()
             }
         }
@@ -316,9 +349,27 @@ class InCallGuardSidebar(
         tabChecks.setOnClickListener { selectTab(Tab.Checks) }
         btnGoToWho.setOnClickListener { selectTab(Tab.Who) }
 
+        btnListenTwi.setOnClickListener {
+            if (twiAudioPlayer.isSpeaking()) {
+                twiAudioPlayer.stop()
+            } else {
+                twiAudioPlayer.speakDanger(currentEffectiveScamType)
+            }
+        }
+
         btnHangUp.setOnClickListener {
-            close()
-            onHangUp()
+            val target = activeCallbackTarget()
+            if (target != null) {
+                executeCallback(target)
+            } else {
+                close()
+                onHangUp()
+            }
+        }
+
+        btnClaimOneTapCallback.setOnClickListener {
+            val target = activeCallbackTarget() ?: return@setOnClickListener
+            executeCallback(target)
         }
 
         btnReport.setOnClickListener {
@@ -400,11 +451,11 @@ class InCallGuardSidebar(
         tabWho.text = copy.tabWho
         tabChecks.text = copy.tabChecks
 
-        btnHangUp.text = copy.hangUp
         btnReport.text = copy.report
         btnReportMtn.text = copy.reportMtn
         btnReportTelecel.text = copy.reportTelecel
         tvGoToWho.text = copy.promptClaim
+        btnListenTwi.text = if (twiAudioPlayer.isSpeaking()) copy.listenTwiSpeaking else copy.listenTwi
 
         tvWhoTitle.text = copy.promptClaim
         claimViews[Claim.Bank]?.text = copy.claimBank
@@ -451,6 +502,22 @@ class InCallGuardSidebar(
         styleSegment(tabCallSecondary, inspectingSecondary)
     }
 
+    /**
+     * Proposal 3: Derives the local [ScamType] for a call from live Checks/Who? taps or the
+     * underlying SMS/call context (so calls get a human-readable scam name instead of "%").
+     */
+    private fun resolveScamType(snapshot: CallUiSnapshot, state: CallCheckState): ScamType {
+        return when {
+            state.askPin -> ScamType.PinOrOtpRequest
+            state.askMoney || state.askDial -> ScamType.FakeReversal
+            isImpersonationEscalated(snapshot, state) -> ScamType.FakeTelcoClaim
+            state.selectedClaim == Claim.Relative && !snapshot.knownContact -> ScamType.FamilyEmergency
+            snapshot.scamType != ScamType.None -> snapshot.scamType
+            snapshot.warningLabel == RiskLabel.Danger -> ScamType.GeneralScam
+            else -> ScamType.None
+        }
+    }
+
     private fun computeEffectiveRisk(snapshot: CallUiSnapshot, isSecondaryFallback: Boolean): Pair<RiskLabel, Int> {
         val state = checkStateFor(snapshot, isSecondaryFallback)
         val anyRedFlag = state.askPin || state.askDial || state.askMoney
@@ -471,6 +538,7 @@ class InCallGuardSidebar(
         val snapshot = activeSnapshot() ?: return
         val state = checkStateFor(snapshot, inspectingSecondary && secondarySnapshot != null)
         val copy = copyFor(language)
+        val isTwi = language == Language.Twi
 
         val anyRedFlag = state.askPin || state.askDial || state.askMoney
         val impersonation = isImpersonationEscalated(snapshot, state)
@@ -478,6 +546,8 @@ class InCallGuardSidebar(
             snapshot,
             inspectingSecondary && secondarySnapshot != null
         )
+        val scamType = resolveScamType(snapshot, state)
+        currentEffectiveScamType = scamType
 
         val accentRes = when (effectiveLabel) {
             RiskLabel.Safe -> R.color.guard_safe
@@ -489,10 +559,11 @@ class InCallGuardSidebar(
             RiskLabel.Watch -> R.drawable.bg_verdict_warning
             RiskLabel.Danger -> R.drawable.bg_verdict_danger
         }
+        // Proposal 1: polymorphic Danger icon per scam type (Stop hand / Phone off / Warning triangle).
         val iconRes = when (effectiveLabel) {
             RiskLabel.Safe -> R.drawable.ic_shield_check
             RiskLabel.Watch -> R.drawable.ic_warning
-            RiskLabel.Danger -> R.drawable.ic_danger
+            RiskLabel.Danger -> scamType.dangerIconRes
         }
         val word = when (effectiveLabel) {
             RiskLabel.Safe -> copy.labelSafe
@@ -505,17 +576,28 @@ class InCallGuardSidebar(
         ivVerdictIcon.setImageResource(iconRes)
         ivVerdictIcon.setColorFilter(accent)
         tvVerdictBadge.setTextColor(accent)
-        tvVerdictBadge.text = if (effectiveScore > 0) "$word  $effectiveScore" else word
+
+        // Proposal 3: Replace the raw "%" score with the local scam type label in English or Twi.
+        val typeLabel = scamType.label(isTwi)
+        tvVerdictBadge.text = if (typeLabel.isNotBlank() && effectiveLabel != RiskLabel.Safe) {
+            "$word · $typeLabel"
+        } else {
+            word
+        }
 
         when {
             anyRedFlag -> {
-                tvVerdictHeadline.text = copy.redFlagVerdictHeadline
-                tvVerdictReason.text = copy.redFlagVerdictReason
+                tvVerdictHeadline.text = scamType.headline(isTwi)
+                tvVerdictReason.text = scamType.rule(isTwi)
             }
             impersonation -> {
                 val org = claimDisplayName(state.selectedClaim!!)
                 tvVerdictHeadline.text = copy.claimOfficialTitle(org)
                 tvVerdictReason.text = copy.claimOfficialBody(org)
+            }
+            effectiveLabel == RiskLabel.Danger && scamType != ScamType.None -> {
+                tvVerdictHeadline.text = scamType.headline(isTwi)
+                tvVerdictReason.text = snapshot.warningDetail.ifBlank { scamType.rule(isTwi) }
             }
             else -> {
                 tvVerdictHeadline.text = snapshot.warningTitle
@@ -523,8 +605,21 @@ class InCallGuardSidebar(
             }
         }
 
-        // Edge handle reflects the highest active risk across Call 1 and Call 2 so a dangerous
-        // waiting call still flags crimson even while inspecting a safe primary call.
+        // Proposal 3: 1-tap Twi audio alert shown on Danger verdicts.
+        btnListenTwi.visibility = if (effectiveLabel == RiskLabel.Danger) View.VISIBLE else View.GONE
+
+        // Proposal 4: upgrade the Verdict primary button to One-Tap Callback if a telco/bank was chosen.
+        val callbackTarget = activeCallbackTarget()
+        if (callbackTarget != null) {
+            btnHangUp.text = if (isTwi) callbackTarget.buttonTitleTwi else callbackTarget.buttonTitleEn
+            tvHangUpSub.text = if (isTwi) callbackTarget.subtitleTwi else callbackTarget.subtitleEn
+            tvHangUpSub.visibility = View.VISIBLE
+        } else {
+            btnHangUp.text = copy.hangUp
+            tvHangUpSub.visibility = View.GONE
+        }
+
+        // Edge handle reflects the highest active risk across Call 1 and Call 2.
         val primaryRisk = primarySnapshot?.let { computeEffectiveRisk(it, false) }
         val secondaryRisk = secondarySnapshot?.let { computeEffectiveRisk(it, true) }
         val combinedLabel = CallWaitingPolicy.highestRisk(
@@ -558,6 +653,7 @@ class InCallGuardSidebar(
             return
         }
         val copy = copyFor(language)
+        val isTwi = language == Language.Twi
         val known = activeSnapshot()?.knownContact == true
         claimResultCard.visibility = View.VISIBLE
 
@@ -584,6 +680,18 @@ class InCallGuardSidebar(
                 tvClaimResultTitle.text = copy.claimOtherTitle
                 tvClaimResultBody.text = copy.claimOtherBody
             }
+        }
+
+        // Proposal 4: One-Tap Callback directly inside the Who? result card for MTN/Telecel/AT/Bank.
+        val target = activeCallbackTarget()
+        if (target != null) {
+            btnClaimOneTapCallback.visibility = View.VISIBLE
+            tvClaimCallbackSubtitle.visibility = View.VISIBLE
+            btnClaimOneTapCallback.text = if (isTwi) target.buttonTitleTwi else target.buttonTitleEn
+            tvClaimCallbackSubtitle.text = if (isTwi) target.subtitleTwi else target.subtitleEn
+        } else {
+            btnClaimOneTapCallback.visibility = View.GONE
+            tvClaimCallbackSubtitle.visibility = View.GONE
         }
     }
 
@@ -682,6 +790,8 @@ class InCallGuardSidebar(
             promptClaim = "Who do they say they are?",
             promptChecklist = "Did they ask you to…",
             checkSms = "Check an SMS",
+            listenTwi = "Listen in Twi",
+            listenTwiSpeaking = "Playing Twi warning…",
             labelDanger = "DANGER",
             labelWatch = "WATCH",
             labelSafe = "SAFE",
@@ -693,8 +803,6 @@ class InCallGuardSidebar(
             checkMoney = "Send money back",
             redFlagTitle = "Stop — strong scam sign",
             redFlagBody = "No real staff or bank asks for this. Hang up now.",
-            redFlagVerdictHeadline = "Likely scam call",
-            redFlagVerdictReason = "Caller asked for a PIN, code, or reversal. Hang up and do not share anything.",
             claimOfficialTitle = { org -> "Not an official $org number" },
             claimOfficialBody = { _ -> "Hang up and call the official line (100) yourself. Never share a PIN or OTP." },
             claimBankTitle = "Banks never ask for PINs by phone",
@@ -705,7 +813,7 @@ class InCallGuardSidebar(
             claimOtherBody = "If they rush you to approve a reversal or share a code, hang up and check first."
         )
 
-        // Draft Twi strings for Step 2 prototype — flagged for native-speaker review in Step 3.
+        // Draft Twi strings for prototype — flagged for native-speaker review.
         Language.Twi -> Copy(
             guardTitle = "Guard",
             callCurrent = "Frɛ a ɛrekɔ so",
@@ -721,6 +829,8 @@ class InCallGuardSidebar(
             promptClaim = "Wɔse wɔyɛ hwan?",
             promptChecklist = "Wɔaka sɛ…",
             checkSms = "Hwɛ SMS bi mu",
+            listenTwi = "Tie wɔ Twi mu",
+            listenTwiSpeaking = "Ɛrebɔ Twi kɔkɔbɔ…",
             labelDanger = "ASIANE",
             labelWatch = "HWƐ YIE",
             labelSafe = "ASOMDWOE",
@@ -732,8 +842,6 @@ class InCallGuardSidebar(
             checkMoney = "San mane sika",
             redFlagTitle = "Gyae — ɛyɛ nsisi sɛnkyerɛnne",
             redFlagBody = "Adwumayɛfoɔ anaa bank mmisa wei da. Twa frɛ no seesei.",
-            redFlagVerdictHeadline = "Ɛtumi yɛ nsisi frɛ",
-            redFlagVerdictReason = "Wɔrebisa PIN, code, anaa sika san-mane. Twa frɛ no na mma wɔn hwee.",
             claimOfficialTitle = { org -> "Ɛnyɛ $org nɔma paa" },
             claimOfficialBody = { _ -> "Twa frɛ no na wo ankasa frɛ wɔn nɔma (100). Mfa wo PIN anaa OTP mma obiara." },
             claimBankTitle = "Bank mmisa PIN wɔ fon so da",

@@ -26,24 +26,25 @@ class PhoneStateReceiver : BroadcastReceiver() {
 
         when (state) {
             TelephonyManager.EXTRA_STATE_IDLE -> {
-                // All calls ended: remove the floating handle, banner, and sidebar immediately.
-                GuardOverlayService.endCallOverlay(appContext)
+                // All calls ended: remove floating UI immediately; if the user opted into Proposal 2
+                // Decision-Point monitoring and the call was unknown/risky, transition silently to the
+                // 5-minute post-call window.
+                GuardOverlayService.onAllCallsEnded(appContext)
             }
             TelephonyManager.EXTRA_STATE_RINGING -> {
-                // First incoming call (or incoming call waiting while already OFFHOOK):
-                // ensure the edge handle is visible over the stock Phone app even if CallScreeningService didn't fire.
-                if (!isDefaultDialer && GuardOverlayService.canDrawOverlays(appContext)) {
+                // Proposal 1: stay invisible if CallScreeningService already marked this call as a saved contact.
+                if (!isDefaultDialer &&
+                    GuardOverlayService.canDrawOverlays(appContext) &&
+                    !GuardOverlayService.isSilentSavedContactCall
+                ) {
                     GuardOverlayService.showCallHandleIfIdle(appContext)
                 }
             }
             TelephonyManager.EXTRA_STATE_OFFHOOK -> {
                 if (!isDefaultDialer && GuardOverlayService.canDrawOverlays(appContext)) {
                     if (previous == TelephonyManager.EXTRA_STATE_RINGING && GuardOverlayService.hasWaitingCall) {
-                        // A second ringing call (call waiting) was either declined, missed, or accepted
-                        // while the first call stays active/held. Clear the top waiting banner cleanly
-                        // without tearing down the ongoing call overlay.
                         GuardOverlayService.onWaitingCallResolved(appContext)
-                    } else {
+                    } else if (!GuardOverlayService.isSilentSavedContactCall) {
                         GuardOverlayService.showCallHandleIfIdle(appContext)
                     }
                 }

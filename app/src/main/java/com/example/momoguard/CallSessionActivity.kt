@@ -106,7 +106,20 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
             context = this,
             root = findViewById(R.id.callSessionRoot),
             onHangUp = { endOrExitCall() },
-            onCheckSms = { number -> openSmsCheck(number) }
+            onCheckSms = { number -> openSmsCheck(number) },
+            onOneTapCallback = { target ->
+                if (demoMode) {
+                    Toast.makeText(
+                        this,
+                        "${target.buttonTitleEn} (${target.subtitleEn})",
+                        Toast.LENGTH_LONG
+                    ).show()
+                    OneTapCallbackHelper.hangUpAndDial(this, target.dialNumber)
+                    finish()
+                } else {
+                    OneTapCallbackHelper.hangUpAndDial(this, target.dialNumber)
+                }
+            }
         )
         bindActions()
 
@@ -129,6 +142,11 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
                 findViewById<View>(R.id.callSessionRoot).post { sidebar.open() }
             }
         }
+    }
+
+    override fun onDestroy() {
+        sidebar.release()
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -205,8 +223,12 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
 
         tvCallerBadge.text = when {
             snapshot.knownContact -> getString(R.string.popup_badge_known)
-            snapshot.warningLabel == RiskLabel.Danger && snapshot.riskScore > 0 ->
-                getString(R.string.popup_badge_scam_risk, snapshot.riskScore)
+            snapshot.warningLabel == RiskLabel.Danger ->
+                if (snapshot.scamType != ScamType.None) {
+                    snapshot.scamType.label(twi = false)
+                } else {
+                    ScamType.GeneralScam.label(twi = false)
+                }
             snapshot.repeatedUnknownCaller -> getString(R.string.popup_badge_pattern)
             else -> getString(R.string.popup_badge_not_in_contacts)
         }
@@ -245,7 +267,7 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
             when (snapshot.warningLabel) {
                 RiskLabel.Safe -> R.drawable.ic_shield_check
                 RiskLabel.Watch -> R.drawable.ic_warning
-                RiskLabel.Danger -> R.drawable.ic_danger
+                RiskLabel.Danger -> snapshot.scamType.dangerIconRes
             }
         )
         ivRiskIcon.setColorFilter(riskAccent)
@@ -302,7 +324,7 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
             RiskLabel.Safe -> R.drawable.bg_verdict_safe
         }
         val iconRes = when (waiting.warningLabel) {
-            RiskLabel.Danger -> R.drawable.ic_danger
+            RiskLabel.Danger -> waiting.scamType.dangerIconRes
             RiskLabel.Watch -> R.drawable.ic_warning
             RiskLabel.Safe -> R.drawable.ic_shield_check
         }
@@ -313,8 +335,8 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
         ivWaitingIcon.setImageResource(iconRes)
         tvWaitingHeader.text = getString(R.string.call_waiting_badge)
         tvWaitingScore.setTextColor(accent)
-        tvWaitingScore.text = if (waiting.riskScore > 0 && waiting.warningLabel != RiskLabel.Safe) {
-            "${waiting.riskScore}% risk"
+        tvWaitingScore.text = if (waiting.warningLabel == RiskLabel.Danger && waiting.scamType != ScamType.None) {
+            waiting.scamType.label(twi = false)
         } else {
             waiting.warningLabel.displayName
         }
@@ -521,11 +543,12 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
                 displayName = "+233 50 267 9402",
                 number = "+233 50 267 9402",
                 knownContact = false,
-                warningTitle = "Likely scam",
+                warningTitle = ScamType.FakeReversal.headline(twi = false),
                 warningDetail = "Risky SMS from this number 3 min ago. Do not share a PIN or reversal code.",
                 warningLabel = RiskLabel.Danger,
                 riskScore = 82,
-                isRinging = true
+                isRinging = true,
+                scamType = ScamType.FakeReversal
             )
             demoHeldCall = null
         } else {
@@ -536,16 +559,18 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
             }.getOrDefault(RiskLabel.Danger)
             val reason = intent.getStringExtra(EXTRA_DEMO_REASON).orEmpty()
                 .ifBlank { "Unknown number, risky SMS 3 min ago. Tap the Guard handle on the right to check." }
+            val demoType = if (label == RiskLabel.Danger) ScamType.PinOrOtpRequest else ScamType.None
 
             demoPrimaryCall = SecondaryCallSnapshot(
                 displayName = number,
                 number = number,
                 knownContact = false,
-                warningTitle = if (label == RiskLabel.Danger) "Likely scam call" else "Unknown caller",
+                warningTitle = if (label == RiskLabel.Danger) demoType.headline(twi = false) else "Unknown caller",
                 warningDetail = reason,
                 warningLabel = label,
                 riskScore = score,
-                isRinging = false
+                isRinging = false,
+                scamType = demoType
             )
             demoWaitingCall = null
             demoHeldCall = null
@@ -557,11 +582,12 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
             displayName = "+233 24 000 0000",
             number = "+233 24 000 0000",
             knownContact = false,
-            warningTitle = "Likely scam call",
+            warningTitle = ScamType.PinOrOtpRequest.headline(twi = false),
             warningDetail = "Unknown number, risky SMS 3 min ago.",
             warningLabel = RiskLabel.Danger,
             riskScore = 82,
-            isRinging = false
+            isRinging = false,
+            scamType = ScamType.PinOrOtpRequest
         )
 
         return CallUiSnapshot(
@@ -590,7 +616,8 @@ class CallSessionActivity : AppCompatActivity(), DialerCallManager.Listener {
                 AudioRouteOption("speaker", "Speaker", demoRoute == "speaker")
             ),
             waitingCall = demoWaitingCall,
-            heldCall = demoHeldCall
+            heldCall = demoHeldCall,
+            scamType = primary.scamType
         )
     }
 

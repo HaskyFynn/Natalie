@@ -27,7 +27,8 @@ data class SecondaryCallSnapshot(
     val warningDetail: String,
     val warningLabel: RiskLabel,
     val riskScore: Int,
-    val isRinging: Boolean
+    val isRinging: Boolean,
+    val scamType: ScamType = ScamType.None
 ) {
     fun toCallUiSnapshot(): CallUiSnapshot = CallUiSnapshot(
         displayName = displayName,
@@ -46,7 +47,8 @@ data class SecondaryCallSnapshot(
         canEnd = !isRinging,
         canToggleAudio = false,
         muted = false,
-        audioRoutes = emptyList()
+        audioRoutes = emptyList(),
+        scamType = scamType
     )
 }
 
@@ -69,7 +71,8 @@ data class CallUiSnapshot(
     val muted: Boolean,
     val audioRoutes: List<AudioRouteOption>,
     val waitingCall: SecondaryCallSnapshot? = null,
-    val heldCall: SecondaryCallSnapshot? = null
+    val heldCall: SecondaryCallSnapshot? = null,
+    val scamType: ScamType = ScamType.None
 )
 
 /**
@@ -327,7 +330,8 @@ object DialerCallManager {
         val warningTitle: String,
         val warningDetail: String,
         val riskScore: Int,
-        val recentContext: String
+        val recentContext: String,
+        val scamType: ScamType
     )
 
     private fun assessCall(call: Call): CallerRiskInfo {
@@ -369,6 +373,11 @@ object DialerCallManager {
             repeatedUnknownCaller -> 60
             else -> 52
         }
+        val scamType = when {
+            messagePattern != null -> messagePattern.scamType
+            warningLabel == RiskLabel.Danger -> ScamType.GeneralScam
+            else -> ScamType.None
+        }
 
         return CallerRiskInfo(
             displayName = contact?.name ?: number.ifBlank { "Unknown caller" },
@@ -379,7 +388,8 @@ object DialerCallManager {
             warningTitle = warningTitle,
             warningDetail = warningDetail,
             riskScore = riskScore,
-            recentContext = recentContext(signal, messagePattern)
+            recentContext = recentContext(signal, messagePattern),
+            scamType = scamType
         )
     }
 
@@ -393,7 +403,8 @@ object DialerCallManager {
             warningDetail = info.warningDetail,
             warningLabel = info.warningLabel,
             riskScore = info.riskScore,
-            isRinging = isRinging
+            isRinging = isRinging,
+            scamType = info.scamType
         )
     }
 
@@ -436,7 +447,8 @@ object DialerCallManager {
             muted = callAudioState?.isMuted == true,
             audioRoutes = buildAudioRoutes(),
             waitingCall = waiting,
-            heldCall = held
+            heldCall = held,
+            scamType = info.scamType
         )
     }
 

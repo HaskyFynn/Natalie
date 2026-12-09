@@ -28,27 +28,39 @@ class GuardCallScreeningService : CallScreeningService() {
             val pattern = GuardPatternDetector.patternForIncomingCall(applicationContext, canonicalNumber, timestamp)
 
             if (!isDefaultDialer) {
+                val effectiveLabel = pattern?.severity ?: if (knownContact) RiskLabel.Safe else RiskLabel.Watch
+                val tier = WarningFatiguePolicy.decideCallUi(
+                    label = effectiveLabel,
+                    knownContact = knownContact,
+                    showSafeConfirmationForPilot = GuardPreferences.showSafeCallConfirmationForPilot(applicationContext)
+                )
+
                 when {
-                    pattern != null -> {
+                    // Proposal 1: Safe / saved contact stays completely invisible by default.
+                    tier == WarningFatiguePolicy.CallUiTier.Invisible -> {
+                        GuardOverlayService.noteSavedContactCallStarted()
+                    }
+                    // High-confidence Danger: interrupting alert varied by local scam type.
+                    tier == WarningFatiguePolicy.CallUiTier.InterruptingAlert && pattern != null -> {
                         GuardAlertDispatcher.dispatchCallPatternAlert(applicationContext, canonicalNumber, pattern)
                     }
+                    // Unknown / Watch (or pilot Safe comparison): quiet right-edge handle only, no banner.
                     GuardOverlayService.canDrawOverlays(applicationContext) -> {
-                        // Unknown callers show both the top alert banner and edge handle;
-                        // saved contacts show only the quiet green edge handle during the call.
                         GuardOverlayService.showCallAlert(
                             context = applicationContext,
                             number = canonicalNumber,
                             displayName = PhoneDirectory.displayName(applicationContext, canonicalNumber),
                             knownContact = knownContact,
-                            label = if (knownContact) RiskLabel.Safe else RiskLabel.Watch,
-                            score = if (knownContact) 10 else 52,
-                            title = if (knownContact) "Saved contact" else "Unknown caller",
-                            detail = if (knownContact) {
+                            label = effectiveLabel,
+                            score = pattern?.spamScore ?: if (knownContact) 10 else 52,
+                            title = pattern?.title ?: if (knownContact) "Saved contact" else "Unknown caller",
+                            detail = pattern?.detail ?: if (knownContact) {
                                 "Saved in your contacts. Stay cautious only if they ask for a PIN or urgent transfer."
                             } else {
-                                "Not in your contacts. Tap Open Guard if they ask for a PIN, code, or reversal."
+                                "Not in your contacts. Tap the Guard handle if they ask for a PIN, code, or reversal."
                             },
-                            showBanner = !knownContact
+                            showBanner = false,
+                            scamType = pattern?.scamType ?: ScamType.None
                         )
                     }
                 }

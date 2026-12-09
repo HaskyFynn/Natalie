@@ -23,7 +23,8 @@ data class FraudAnalysis(
     val label: RiskLabel,
     val latencyMs: Long,
     val tags: List<String>,
-    val source: String = "TinyBERT ONNX INT8"
+    val source: String = "TinyBERT ONNX INT8",
+    val scamType: ScamType = ScamType.None
 )
 
 enum class RiskLabel(val displayName: String) {
@@ -68,7 +69,9 @@ class MomoGuardAnalyzer(private val context: Context) : Closeable {
 
         ensureReady()
 
-        val encoded = tokenizer.encode(cleanText)
+        // Proposal 3: clean GHS/GHC amounts, phone numbers, and *170# USSD strings before tokenizing.
+        val modelInput = ScamTextNormalizer.normalizeForTokenizer(cleanText)
+        val encoded = tokenizer.encode(modelInput)
         val inputIdsTensor = OnnxTensor.createTensor(environment, arrayOf(encoded.inputIds))
         val attentionMaskTensor = OnnxTensor.createTensor(environment, arrayOf(encoded.attentionMask))
         val tokenTypeIdsTensor = OnnxTensor.createTensor(environment, arrayOf(encoded.tokenTypeIds))

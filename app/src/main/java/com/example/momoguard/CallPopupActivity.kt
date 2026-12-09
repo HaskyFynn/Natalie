@@ -23,14 +23,16 @@ import androidx.core.view.ViewCompat
 import com.google.android.material.button.MaterialButton
 
 /**
- * Caller check pop-up, designed for a 3-second read.
+ * Caller check pop-up, designed for a 3-second read (Slide 6 + Proposals 1 & 3).
  *
- * The window is a compact card pinned to the top of the screen and is not touch-modal, so the
- * call screen's Answer / Decline controls stay visible and tappable underneath it.
+ * - Pinned to the top of the screen and non-modal so Answer / Decline stay tappable underneath.
+ * - Proposal 1: varies the Danger icon by [ScamType] (Stop hand / Phone off / Warning triangle)
+ *   while keeping the constant MoMoGuard shield in the primary Open Guard action.
+ * - Proposal 3: replaces raw "%" scores with local scam names (Fake Reversal, PIN or OTP request,
+ *   Fake Prize, Family Emergency, SIM Block Threat) and offers a 1-tap Twi audio alert on Danger.
  */
 class CallPopupActivity : AppCompatActivity() {
 
-    /** Each risk level changes icon, word and colour together, so colour is never the only signal. */
     private enum class PopupTone(
         @ColorRes val accent: Int,
         @ColorRes val soft: Int,
@@ -61,6 +63,7 @@ class CallPopupActivity : AppCompatActivity() {
     }
 
     private lateinit var analyzer: MomoGuardAnalyzer
+    private lateinit var twiAudioPlayer: TwiAudioAlertPlayer
     private lateinit var popupContent: View
     private lateinit var statusIconContainer: View
     private lateinit var ivCallStatus: ImageView
@@ -70,6 +73,7 @@ class CallPopupActivity : AppCompatActivity() {
     private lateinit var popupRiskPanel: LinearLayout
     private lateinit var tvPopupRisk: TextView
     private lateinit var tvPopupReason: TextView
+    private lateinit var btnPopupListenTwi: MaterialButton
     private lateinit var tvPopupModel: TextView
     private lateinit var popupActions: LinearLayout
     private lateinit var btnActivate: MaterialButton
@@ -78,6 +82,7 @@ class CallPopupActivity : AppCompatActivity() {
     private var analysisText: String = ""
     private var threadAddress: String = ""
     private var currentTone: PopupTone = PopupTone.Watch
+    private var currentScamType: ScamType = ScamType.None
     private var hasVibrated = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,6 +91,13 @@ class CallPopupActivity : AppCompatActivity() {
         hasVibrated = savedInstanceState?.getBoolean(STATE_VIBRATED) ?: false
 
         analyzer = MomoGuardAnalyzer(applicationContext)
+        twiAudioPlayer = TwiAudioAlertPlayer(applicationContext) { speaking ->
+            runOnUiThread {
+                btnPopupListenTwi.setText(
+                    if (speaking) R.string.listen_twi_speaking else R.string.listen_twi_action
+                )
+            }
+        }
         bindViews()
         configureWindow()
         adaptActionsToFontScale()
@@ -115,6 +127,7 @@ class CallPopupActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        twiAudioPlayer.release()
         analyzer.close()
         super.onDestroy()
     }
@@ -129,17 +142,13 @@ class CallPopupActivity : AppCompatActivity() {
         popupRiskPanel = findViewById(R.id.popupRiskPanel)
         tvPopupRisk = findViewById(R.id.tvPopupRisk)
         tvPopupReason = findViewById(R.id.tvPopupReason)
+        btnPopupListenTwi = findViewById(R.id.btnPopupListenTwi)
         tvPopupModel = findViewById(R.id.tvPopupModel)
         popupActions = findViewById(R.id.popupActions)
         btnActivate = findViewById(R.id.btnActivate)
         btnIgnore = findViewById(R.id.btnIgnore)
     }
 
-    /**
-     * Pins the card to the top and lets touches outside it reach the call screen, so the pop-up
-     * never covers Answer / Decline. Height is capped so very large text scrolls inside the card
-     * instead of growing over the call controls.
-     */
     private fun configureWindow() {
         window.setGravity(Gravity.TOP or Gravity.CENTER_HORIZONTAL)
         window.attributes = window.attributes.apply { y = dp(TOP_OFFSET_DP) }
@@ -158,7 +167,6 @@ class CallPopupActivity : AppCompatActivity() {
         }
     }
 
-    /** Side-by-side buttons get cramped at large font sizes, so stack them instead. */
     private fun adaptActionsToFontScale() {
         if (resources.configuration.fontScale < LARGE_FONT_SCALE) return
         popupActions.orientation = LinearLayout.VERTICAL
@@ -172,27 +180,27 @@ class CallPopupActivity : AppCompatActivity() {
         }
     }
 
-    /** Renders the initial state. Returns true when a call/SMS scam pattern drove the verdict. */
     private fun renderCallerState(isKnown: Boolean, attemptCount: Int): Boolean {
         val patternTitle = intent.getStringExtra("pattern_title").orEmpty()
         val patternDetail = intent.getStringExtra("pattern_detail").orEmpty()
-        val patternScore = intent.getIntExtra("pattern_score", 0)
         val patternLabel = runCatching {
             RiskLabel.valueOf(intent.getStringExtra("pattern_label").orEmpty())
         }.getOrNull()
+        val scamType = ScamType.fromNameOrNull(intent.getStringExtra("scam_type"))
+            ?: if (patternLabel == RiskLabel.Danger) ScamType.GeneralScam else ScamType.None
 
         if (patternTitle.isNotBlank() && patternLabel != null) {
             val isDanger = patternLabel == RiskLabel.Danger
+            val namedBadge = scamType.label(twi = false).ifBlank { getString(R.string.popup_badge_pattern) }
             render(
                 tone = if (isDanger) PopupTone.Danger else PopupTone.Watch,
-                title = getString(if (isDanger) R.string.popup_title_scam else R.string.popup_title_possible_scam),
-                badge = if (patternScore > 0) {
-                    getString(R.string.popup_badge_scam_risk, patternScore)
-                } else {
-                    getString(R.string.popup_badge_pattern)
+                scamType = scamType,
+                title = scamType.headline(twi = false).ifBlank {
+                    getString(if (isDanger) R.string.popup_title_scam else R.string.popup_title_possible_scam)
                 },
+                badge = namedBadge,
                 verdict = getString(if (isDanger) R.string.popup_verdict_no_codes else R.string.popup_verdict_possible),
-                reason = patternDetail.ifBlank { getString(R.string.popup_reason_pattern_fallback) }
+                reason = patternDetail.ifBlank { scamType.rule(twi = false) }
             )
             tvPopupModel.text = getString(R.string.popup_footer_pattern)
             return true
@@ -201,6 +209,7 @@ class CallPopupActivity : AppCompatActivity() {
         when {
             isKnown -> render(
                 tone = PopupTone.Safe,
+                scamType = ScamType.None,
                 title = getString(R.string.popup_title_saved),
                 badge = getString(R.string.popup_badge_known),
                 verdict = getString(R.string.popup_verdict_lower),
@@ -209,6 +218,7 @@ class CallPopupActivity : AppCompatActivity() {
 
             attemptCount > 1 -> render(
                 tone = PopupTone.Watch,
+                scamType = ScamType.None,
                 title = getString(R.string.popup_title_repeated),
                 badge = getString(R.string.popup_badge_attempts, attemptCount),
                 verdict = getString(R.string.popup_verdict_repeated),
@@ -217,6 +227,7 @@ class CallPopupActivity : AppCompatActivity() {
 
             else -> render(
                 tone = PopupTone.Watch,
+                scamType = ScamType.None,
                 title = getString(R.string.popup_title_unknown),
                 badge = getString(R.string.popup_badge_not_in_contacts),
                 verdict = getString(R.string.popup_verdict_careful),
@@ -226,13 +237,27 @@ class CallPopupActivity : AppCompatActivity() {
         return false
     }
 
-    private fun render(tone: PopupTone, title: String, badge: String, verdict: String, reason: String) {
+    private fun render(
+        tone: PopupTone,
+        scamType: ScamType,
+        title: String,
+        badge: String,
+        verdict: String,
+        reason: String
+    ) {
         currentTone = tone
+        currentScamType = scamType
         val accent = color(tone.accent)
 
         tvTitle.text = title
 
-        ivCallStatus.setImageResource(tone.icon)
+        // Proposal 1: vary Danger icon by ScamType (Stop hand / Phone off / Warning triangle).
+        val iconRes = if (tone == PopupTone.Danger && scamType != ScamType.None) {
+            scamType.dangerIconRes
+        } else {
+            tone.icon
+        }
+        ivCallStatus.setImageResource(iconRes)
         ivCallStatus.setColorFilter(accent)
         ViewCompat.setBackgroundTintList(statusIconContainer, ColorStateList.valueOf(color(tone.soft)))
 
@@ -245,11 +270,23 @@ class CallPopupActivity : AppCompatActivity() {
         tvPopupRisk.setTextColor(accent)
         tvPopupReason.text = reason
 
+        // Proposal 3: 1-tap Twi audio alert shown on Danger.
+        btnPopupListenTwi.visibility = if (tone == PopupTone.Danger) View.VISIBLE else View.GONE
+
         if (tone == PopupTone.Danger) vibrateOnce()
     }
 
     private fun bindActions() {
+        btnPopupListenTwi.setOnClickListener {
+            if (twiAudioPlayer.isSpeaking()) {
+                twiAudioPlayer.stop()
+            } else {
+                twiAudioPlayer.speakDanger(currentScamType)
+            }
+        }
+
         btnActivate.setOnClickListener {
+            twiAudioPlayer.stop()
             val intent = if (threadAddress.matches(Regex("^[+0-9]{3,}$"))) {
                 Intent(this, MessageThreadActivity::class.java).apply {
                     putExtra("address", threadAddress)
@@ -264,7 +301,10 @@ class CallPopupActivity : AppCompatActivity() {
             finish()
         }
 
-        btnIgnore.setOnClickListener { finish() }
+        btnIgnore.setOnClickListener {
+            twiAudioPlayer.stop()
+            finish()
+        }
     }
 
     private fun runModelCheckIfPossible(isKnown: Boolean, matchedPattern: Boolean) {
@@ -289,18 +329,22 @@ class CallPopupActivity : AppCompatActivity() {
         }.start()
     }
 
-    /**
-     * Applies the on-device transcript check. It only ever raises the risk level: a calm
-     * transcript must not turn an unknown caller or a matched scam pattern green.
-     */
     private fun renderPopupAnalysis(analysis: FraudAnalysis) {
         val tone = PopupTone.from(analysis.label)
         if (tone.ordinal > currentTone.ordinal) {
             val isDanger = tone == PopupTone.Danger
+            val scamType = analysis.scamType
             render(
                 tone = tone,
-                title = if (isDanger) getString(R.string.popup_title_scam) else tvTitle.text.toString(),
-                badge = getString(R.string.popup_badge_scam_risk, analysis.score),
+                scamType = scamType,
+                title = if (isDanger) {
+                    scamType.headline(twi = false).ifBlank { getString(R.string.popup_title_scam) }
+                } else {
+                    tvTitle.text.toString()
+                },
+                badge = scamType.label(twi = false).ifBlank {
+                    getString(R.string.popup_badge_scam_risk, analysis.score)
+                },
                 verdict = getString(if (isDanger) R.string.popup_verdict_no_codes else R.string.popup_verdict_careful),
                 reason = topReason(analysis.tags)
             )
@@ -308,7 +352,6 @@ class CallPopupActivity : AppCompatActivity() {
         tvPopupModel.text = getString(R.string.popup_footer_done, analysis.latencyMs)
     }
 
-    /** One reason only: the strongest signal, with a pointer to the rest in Guard. */
     private fun topReason(tags: List<String>): String {
         val first = tags.firstOrNull() ?: return getString(R.string.popup_reason_unknown)
         val extra = tags.size - 1
@@ -363,7 +406,6 @@ class CallPopupActivity : AppCompatActivity() {
         const val MAX_HEIGHT_FRACTION = 0.6f
         const val LARGE_FONT_SCALE = 1.3f
 
-        /** Two short pulses: wait, buzz, pause, buzz. */
         val DANGER_VIBRATION_PATTERN = longArrayOf(0, 220, 120, 220)
     }
 }

@@ -358,10 +358,51 @@ class MainActivity : AppCompatActivity() {
                             knownContact = false,
                             label = RiskLabel.Danger,
                             score = 82,
-                            title = "Likely scam",
-                            detail = "Suspicious SMS matched with this unknown caller. Do not share a PIN."
+                            title = ScamType.PinOrOtpRequest.headline(twi = false),
+                            detail = ScamType.PinOrOtpRequest.rule(twi = false),
+                            showBanner = true,
+                            scamType = ScamType.PinOrOtpRequest
                         )
                         // Send user to Home / stock Phone so they immediately see the overlay floating over other apps.
+                        moveTaskToBack(true)
+                    }
+                }
+                "fatigue" -> {
+                    // Proposal 1 + 3 preview: polymorphic Danger pop-up varied by scam type (pin | telco | reversal | sim | family | prize).
+                    val scamType = when (uri.getQueryParameter("type")?.lowercase(Locale.US)) {
+                        "telco" -> ScamType.FakeTelcoClaim
+                        "reversal" -> ScamType.FakeReversal
+                        "sim" -> ScamType.SimBlockThreat
+                        "family" -> ScamType.FamilyEmergency
+                        "prize" -> ScamType.FakePrize
+                        else -> ScamType.PinOrOtpRequest
+                    }
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else {
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 50 267 9402",
+                            displayName = "+233 50 267 9402",
+                            knownContact = false,
+                            label = RiskLabel.Danger,
+                            score = 88,
+                            title = scamType.headline(twi = false),
+                            detail = scamType.rule(twi = false),
+                            showBanner = true,
+                            scamType = scamType
+                        )
+                        moveTaskToBack(true)
+                    }
+                }
+                "decisionpoint" -> {
+                    // Proposal 2 preview: deep RAIL-teal one-rule Decision-Point card floating over other apps.
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else {
+                        GuardOverlayService.showDecisionPointPreview(this, ScamType.PinOrOtpRequest)
                         moveTaskToBack(true)
                     }
                 }
@@ -380,7 +421,8 @@ class MainActivity : AppCompatActivity() {
                             score = 10,
                             title = "Saved contact",
                             detail = "Saved in your contacts. Guard stays quiet during the call.",
-                            showBanner = false
+                            showBanner = false,
+                            scamType = ScamType.None
                         )
                         // Step 2: incoming scam call arrives during the active call (call waiting).
                         GuardOverlayService.showCallAlert(
@@ -390,10 +432,11 @@ class MainActivity : AppCompatActivity() {
                             knownContact = false,
                             label = RiskLabel.Danger,
                             score = 82,
-                            title = "Likely scam",
-                            detail = "Risky SMS matched 3 min ago. Do not hold your call to share a PIN.",
+                            title = ScamType.FakeReversal.headline(twi = false),
+                            detail = ScamType.FakeReversal.rule(twi = false),
                             showBanner = true,
-                            isCallWaiting = true
+                            isCallWaiting = true,
+                            scamType = ScamType.FakeReversal
                         )
                         moveTaskToBack(true)
                     }

@@ -222,6 +222,31 @@
                         android:textColor="@color/guard_text_muted"
                         android:textSize="@dimen/text_label"
                         tools:text="Unknown number, risky SMS 3 min ago" />
+
+                    <!-- Proposal 3: 1-tap Twi audio warning on Danger -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSidebarListenTwi"
+                        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:minHeight="40dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="14dp"
+                        android:text="@string/listen_twi_action"
+                        android:textColor="@color/guard_danger"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        app:cornerRadius="@dimen/radius_pill"
+                        app:icon="@drawable/ic_volume_up"
+                        app:iconGravity="textStart"
+                        app:iconPadding="6dp"
+                        app:iconSize="16dp"
+                        app:iconTint="@color/guard_danger"
+                        app:strokeColor="@color/guard_danger"
+                        app:strokeWidth="1dp"
+                        tools:visibility="visible" />
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
@@ -235,6 +260,17 @@
                     android:textStyle="bold"
                     app:backgroundTint="@color/guard_primary"
                     app:cornerRadius="@dimen/radius_pill" />
+
+                <TextView
+                    android:id="@+id/tvSidebarHangUpSub"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:textColor="@color/guard_text_muted"
+                    android:textSize="12sp"
+                    android:visibility="gone"
+                    tools:text="Ends this call, then dials 100" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnSidebarReport"
@@ -474,6 +510,37 @@
                         android:textColor="@color/guard_text"
                         android:textSize="14sp"
                         tools:text="Hang up and call the official line yourself. Never share a PIN or OTP." />
+
+                    <!-- Proposal 4: One-Tap Callback button (MTN/Telecel/AT -> 100, Bank -> Dialer) -->
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnClaimOneTapCallback"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:minHeight="@dimen/touch_target"
+                        android:textColor="@color/guard_on_primary"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        app:backgroundTint="@color/guard_primary_dark"
+                        app:cornerRadius="@dimen/radius_pill"
+                        app:icon="@drawable/ic_phone_guard"
+                        app:iconGravity="textStart"
+                        app:iconSize="18dp"
+                        app:iconTint="@color/guard_on_primary"
+                        tools:text="Hang up and call MTN"
+                        tools:visibility="visible" />
+
+                    <TextView
+                        android:id="@+id/tvClaimCallbackSubtitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:textColor="@color/guard_text_muted"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        tools:text="Ends this call, then dials 100"
+                        tools:visibility="visible" />
                 </LinearLayout>
             </LinearLayout>
 

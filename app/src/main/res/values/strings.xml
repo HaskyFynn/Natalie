@@ -90,4 +90,27 @@
     <string name="sidebar_call_current">Current call</string>
     <string name="sidebar_call_waiting">Waiting call</string>
     <string name="sidebar_call_held">On hold</string>
+
+    <!-- Proposal 1, 2, 3, 4 additions -->
+    <string name="listen_twi_action">Listen in Twi</string>
+    <string name="listen_twi_speaking">Playing Twi warning…</string>
+    <string name="decision_point_header">The Guard opened to protect you</string>
+    <string name="decision_point_rule_en">No real MTN or Telecel agent will ever ask for your PIN or tell you to approve a cash-out.</string>
+    <string name="decision_point_rule_twi">MTN anaa Telecel adwumayɛni paa biara remmisa wo PIN na ɔrenka sɛ pene sika yi so da.</string>
+    <string name="decision_point_subnote">You opened the Dialer or a MoMo app during or just after an unknown call.</string>
+    <string name="decision_point_dismiss">I understand</string>
+    <string name="decision_point_call_100">Hang up &amp; call 100</string>
+    <string name="callback_fallback_toast">End the current call, then tap Call to reach %1$s.</string>
+    <string name="prototype_section_title">MoMoGuard 2.0 research prototypes</string>
+    <string name="prototype_dp_title">Act at the Decision Point (opt-in)</string>
+    <string name="prototype_dp_desc">Off by default. When enabled with Usage Access, checks only during or up to 5 minutes after an unknown/risky call if you open the Dialer or a MoMo app. Zero app history is stored.</string>
+    <string name="prototype_fatigue_title">Pilot A/B: Show Safe confirmation on saved contacts</string>
+    <string name="prototype_fatigue_desc">Off by default (Proposal 1): Guard stays invisible on saved-contact calls to fight warning fatigue. Turn on only during pilot drills to compare reassurance.</string>
+    <string name="prototype_dp_preview">Preview Decision-Point card</string>
+    <string name="prototype_grant_usage">Grant Usage Access</string>
+    <string name="prototype_grant_endcall">Allow One-Tap Hang-Up</string>
+    <string name="prototype_usage_access_ready">Usage Access ready</string>
+    <string name="prototype_usage_access_needed">Usage Access off</string>
+    <string name="prototype_end_call_ready">One-Tap Hang-Up ready</string>
+    <string name="prototype_end_call_needed">Dialer fallback active</string>
 </resources>
