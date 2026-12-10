@@ -84,13 +84,15 @@ class GuardOverlayService : Service() {
         twiAudioPlayer = TwiAudioAlertPlayer(applicationContext)
         decisionPointMonitor = DecisionPointMonitor(
             context = applicationContext,
-            onDecisionPointReached = { _ ->
+            onDecisionPointReached = { stage ->
                 showDecisionPointCard(
                     scamType = effectiveActiveScamType(),
-                    isPreview = false
+                    isPreview = false,
+                    stage = stage
                 )
             },
             onWindowExpired = {
+                isDecisionPointWindowActive = false
                 stopIfNothingActive()
             }
         )
@@ -106,6 +108,7 @@ class GuardOverlayService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 decisionPointMonitor.stop()
+                isDecisionPointWindowActive = false
                 clearCallState()
                 stopSelf()
                 return START_NOT_STICKY
@@ -114,7 +117,7 @@ class GuardOverlayService : Service() {
             ACTION_END_CALL -> {
                 val shouldKeepPostCallWindow = callWasRiskyOrUnknown &&
                     GuardPreferences.isDecisionPointEnabled(applicationContext) &&
-                    DecisionPointMonitor.hasUsageStatsAccess(applicationContext)
+                    DecisionPointMonitor.hasAnyMonitorPermission(applicationContext)
                 clearCallState()
                 removeBanner()
                 removeSidebarHost()
@@ -122,13 +125,26 @@ class GuardOverlayService : Service() {
 
                 if (shouldKeepPostCallWindow) {
                     // Proposal 2: keep invisible 5-min post-call monitor active (zero UI on screen)
-                    // so opening the Dialer (*170#) or MoMo app right after hanging up still fires.
+                    // so opening the Dialer (*170#), USSD/STK, or MoMo app right after hanging up still fires.
                     decisionPointMonitor.startPostCallWindow()
+                    isDecisionPointWindowActive = decisionPointMonitor.isActive()
                 } else {
                     decisionPointMonitor.stop()
+                    isDecisionPointWindowActive = false
                     stopIfNothingActive()
                 }
                 return START_NOT_STICKY
+            }
+
+            ACTION_DECISION_POINT_STAGE -> {
+                val stageName = intent.getStringExtra(EXTRA_DECISION_STAGE).orEmpty()
+                val stage = runCatching {
+                    DecisionPointMonitor.DecisionStage.valueOf(stageName)
+                }.getOrNull()
+                if (stage != null) {
+                    decisionPointMonitor.reportExternalDecisionPoint(stage)
+                    isDecisionPointWindowActive = decisionPointMonitor.isActive()
+                }
             }
 
             ACTION_WAITING_CALL_RESOLVED -> {
@@ -211,6 +227,11 @@ class GuardOverlayService : Service() {
                 if (!known || label != RiskLabel.Safe) {
                     callWasRiskyOrUnknown = true
                     decisionPointMonitor.startForActiveRiskyCall()
+                    isDecisionPointWindowActive = decisionPointMonitor.isActive()
+                } else if (!isCallWaiting) {
+                    callWasRiskyOrUnknown = false
+                    decisionPointMonitor.stop()
+                    isDecisionPointWindowActive = false
                 }
 
                 if (isCallWaiting) {
@@ -234,6 +255,7 @@ class GuardOverlayService : Service() {
                     focusSecondary = isCallWaiting
                 )
 
+                removeDecisionPointCard()
                 if (explicitShowBanner || (isCallWaiting && label == RiskLabel.Danger)) {
                     showBanner(
                         label = label,
@@ -243,6 +265,8 @@ class GuardOverlayService : Service() {
                         body = detail,
                         isCallWaiting = isCallWaiting
                     )
+                } else {
+                    removeBanner()
                 }
                 if (label == RiskLabel.Danger) vibrateDanger()
                 if (openSidebar) openFloatingSidebar(focusSecondary = isCallWaiting)
@@ -259,6 +283,7 @@ class GuardOverlayService : Service() {
                     ensureHandleAttached()
                     updateHandleTone(RiskLabel.Watch)
                     decisionPointMonitor.startForActiveRiskyCall()
+                    isDecisionPointWindowActive = decisionPointMonitor.isActive()
                 }
             }
 
@@ -329,6 +354,7 @@ class GuardOverlayService : Service() {
 
     override fun onDestroy() {
         decisionPointMonitor.stop()
+        isDecisionPointWindowActive = false
         twiAudioPlayer.release()
         clearCallState()
         removeBanner()
@@ -489,12 +515,15 @@ class GuardOverlayService : Service() {
         // Proposal 3: 1-tap Twi audio warning on Danger banners.
         if (label == RiskLabel.Danger) {
             btnListenTwi.visibility = View.VISIBLE
+            twiAudioPlayer.setOnSpeakingChangedListener { isSpeaking ->
+                btnListenTwi.setText(
+                    if (isSpeaking) R.string.listen_twi_speaking else R.string.listen_twi_action
+                )
+            }
             btnListenTwi.setOnClickListener {
                 if (twiAudioPlayer.isSpeaking()) {
                     twiAudioPlayer.stop()
-                    btnListenTwi.setText(R.string.listen_twi_action)
                 } else {
-                    btnListenTwi.setText(R.string.listen_twi_speaking)
                     twiAudioPlayer.speakDanger(scamType)
                 }
             }
@@ -560,9 +589,14 @@ class GuardOverlayService : Service() {
 
     /**
      * Proposal 2: Deep RAIL-teal one-rule Decision-Point card that opens automatically when the
-     * user switches to the Dialer (*170#) or a MoMo app during or within 5 min after a risky call.
+     * user switches to the Dialer (*170#), USSD dialog (MMIDialogActivity), or a MoMo app during
+     * or within 5 min after a risky call.
      */
-    private fun showDecisionPointCard(scamType: ScamType, isPreview: Boolean) {
+    private fun showDecisionPointCard(
+        scamType: ScamType,
+        isPreview: Boolean,
+        stage: DecisionPointMonitor.DecisionStage? = null
+    ) {
         removeDecisionPointCard()
         removeBanner()
 
@@ -585,10 +619,13 @@ class GuardOverlayService : Service() {
         }
         renderRuleCopy()
 
-        tvSubnote.text = if (isPreview) {
-            "Decision-Point preview · Triggered when opening the Dialer (*170#) or a MoMo app during/after an unknown call."
-        } else {
-            getString(R.string.decision_point_subnote)
+        tvSubnote.text = when {
+            isPreview -> "Decision-Point preview · Triggered when opening the keypad, *170#/USSD, or a MoMo app during/after an unknown call."
+            stage == DecisionPointMonitor.DecisionStage.InCallKeypad -> "You opened the keypad during an unknown call."
+            stage == DecisionPointMonitor.DecisionStage.Ussd -> "A USSD / SIM Toolkit prompt (*170#) opened during or just after an unknown call."
+            stage == DecisionPointMonitor.DecisionStage.MoMoApp -> "You opened a Mobile Money app during or just after an unknown call."
+            stage == DecisionPointMonitor.DecisionStage.Dialer -> "You opened the Dialer keypad during or just after an unknown call."
+            else -> getString(R.string.decision_point_subnote)
         }
 
         btnToggleLang.setOnClickListener {
@@ -596,18 +633,23 @@ class GuardOverlayService : Service() {
             renderRuleCopy()
         }
 
+        twiAudioPlayer.setOnSpeakingChangedListener { isSpeaking ->
+            btnListenTwi.setText(
+                if (isSpeaking) R.string.listen_twi_speaking else R.string.listen_twi_action
+            )
+        }
         btnListenTwi.setOnClickListener {
             if (twiAudioPlayer.isSpeaking()) {
                 twiAudioPlayer.stop()
-                btnListenTwi.setText(R.string.listen_twi_action)
             } else {
-                btnListenTwi.setText(R.string.listen_twi_speaking)
                 twiAudioPlayer.speakDanger(scamType, customTwiText = ScamType.CATEGORICAL_RULE_TWI)
             }
         }
 
         btnCallOfficial.setOnClickListener {
             twiAudioPlayer.stop()
+            decisionPointMonitor.stop()
+            isDecisionPointWindowActive = false
             removeDecisionPointCard()
             OneTapCallbackHelper.hangUpAndDial(applicationContext, "100")
             stopIfNothingActive()
@@ -880,11 +922,17 @@ class GuardOverlayService : Service() {
         var isSilentSavedContactCall: Boolean = false
             private set
 
+        /** Proposal 2: true ONLY while an unknown/risky call (or its 5-min post-call window) is active. */
+        @Volatile
+        var isDecisionPointWindowActive: Boolean = false
+            private set
+
         const val ACTION_SHOW_CALL_ALERT = "com.example.momoguard.overlay.CALL_ALERT"
         const val ACTION_SHOW_CALL_HANDLE = "com.example.momoguard.overlay.CALL_HANDLE"
         const val ACTION_WAITING_CALL_RESOLVED = "com.example.momoguard.overlay.WAITING_RESOLVED"
         const val ACTION_SHOW_SMS_ALERT = "com.example.momoguard.overlay.SMS_ALERT"
         const val ACTION_SHOW_DECISION_POINT = "com.example.momoguard.overlay.DECISION_POINT"
+        const val ACTION_DECISION_POINT_STAGE = "com.example.momoguard.overlay.DECISION_POINT_STAGE"
         const val ACTION_END_CALL = "com.example.momoguard.overlay.END_CALL"
         const val ACTION_STOP = "com.example.momoguard.overlay.STOP"
 
@@ -899,6 +947,19 @@ class GuardOverlayService : Service() {
         const val EXTRA_OPEN_SIDEBAR = "extra_open_sidebar"
         const val EXTRA_IS_CALL_WAITING = "extra_is_call_waiting"
         const val EXTRA_SCAM_TYPE = "extra_scam_type"
+        const val EXTRA_DECISION_STAGE = "extra_decision_stage"
+
+        fun notifyDecisionPointReached(
+            context: Context,
+            stage: DecisionPointMonitor.DecisionStage
+        ) {
+            if (!isDecisionPointWindowActive || !canDrawOverlays(context)) return
+            val intent = Intent(context, GuardOverlayService::class.java).apply {
+                action = ACTION_DECISION_POINT_STAGE
+                putExtra(EXTRA_DECISION_STAGE, stage.name)
+            }
+            runCatching { context.startService(intent) }
+        }
 
         fun canDrawOverlays(context: Context): Boolean {
             return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)

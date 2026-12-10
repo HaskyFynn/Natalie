@@ -454,7 +454,8 @@ object DialerCallManager {
 
     private fun recentContext(signal: CallSignal, messagePattern: CrossChannelPattern?): String {
         if (messagePattern != null) {
-            return "Guard matched this call with a recent ${messagePattern.spamScore}% scam-risk message from the same number."
+            val typeName = messagePattern.scamType.label(twi = false).ifBlank { "suspicious" }
+            return "Guard matched this call with a recent $typeName SMS from the same number."
         }
         if (signal.totalCalls <= 0) return "No recent call history for this number yet."
         if (signal.missedCalls <= 0) return "${signal.totalCalls} recent calls from this number."

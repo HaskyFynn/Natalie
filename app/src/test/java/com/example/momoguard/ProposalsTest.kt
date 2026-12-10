@@ -64,6 +64,63 @@ class ProposalsTest {
         assertFalse(DecisionPointMonitor.isHighRiskDecisionApp("com.whatsapp"))
         assertFalse(DecisionPointMonitor.isHighRiskDecisionApp("com.android.chrome"))
         assertFalse(DecisionPointMonitor.isHighRiskDecisionApp(""))
+        assertFalse(DecisionPointMonitor.isHighRiskDecisionApp("com.samsung.android.incallui"))
+
+        // Activity-aware check: stay quiet on the live call screen (InCallActivity),
+        // fire only when the user opens the Dialer keypad (*170#) or a MoMo app.
+        assertFalse(
+            DecisionPointMonitor.isHighRiskDecisionTarget(
+                "com.google.android.dialer",
+                "com.android.dialer.incall.activity.ui.InCallActivity"
+            )
+        )
+        assertTrue(
+            DecisionPointMonitor.isHighRiskDecisionTarget(
+                "com.google.android.dialer",
+                "com.android.dialer.main.impl.MainActivity"
+            )
+        )
+        assertTrue(
+            DecisionPointMonitor.isHighRiskDecisionTarget(
+                "com.mtn.momo",
+                "com.mtn.momo.MainActivity"
+            )
+        )
+        // Android's system USSD dialog (*170#) must classify as DecisionStage.Ussd.
+        assertEquals(
+            DecisionPointMonitor.DecisionStage.Ussd,
+            DecisionPointMonitor.classifyDecisionTarget(
+                "com.android.phone",
+                "com.android.phone.MMIDialogActivity"
+            )
+        )
+        assertEquals(
+            DecisionPointMonitor.DecisionStage.Dialer,
+            DecisionPointMonitor.classifyDecisionTarget(
+                "com.google.android.dialer",
+                "com.android.dialer.main.impl.MainActivity"
+            )
+        )
+        assertEquals(
+            DecisionPointMonitor.DecisionStage.MoMoApp,
+            DecisionPointMonitor.classifyDecisionTarget(
+                "com.mtn.momo",
+                "com.mtn.momo.MainActivity"
+            )
+        )
+        // SIM Toolkit (MoMo cash-out push pop-up) must classify as DecisionStage.Ussd.
+        assertEquals(
+            DecisionPointMonitor.DecisionStage.Ussd,
+            DecisionPointMonitor.classifyDecisionTarget(
+                "com.android.stk",
+                "com.android.stk.StkInputActivity"
+            )
+        )
+        // Mid-call Keypad tap inside Google Phone InCallActivity must trigger, while Mute must NOT.
+        assertTrue(DecisionPointMonitor.isInCallKeypadClick("com.google.android.dialer", "Keypad"))
+        assertTrue(DecisionPointMonitor.isInCallKeypadClick("com.samsung.android.incallui", "Dialpad"))
+        assertFalse(DecisionPointMonitor.isInCallKeypadClick("com.google.android.dialer", "Mute"))
+        assertFalse(DecisionPointMonitor.isInCallKeypadClick("com.android.chrome", "Keypad"))
     }
 
     // --- Proposal 3: Clean Text + Name the Local Scam Type ---
@@ -110,6 +167,46 @@ class ProposalsTest {
             "Congratulations! You won a GHS 5000 MoMo prize, claim your reward now."
         )
         assertEquals(ScamType.FakePrize, prize.scamType)
+    }
+
+    @Test
+    fun datasetGroundedLegitimateCashInStaysSafeWhileForgedScamsFlagCorrectly() {
+        // Real legitimate MTN Cash In SMS from guard_unified_dataset.csv must stay Safe (zero false positive).
+        val legitCashIn = RiskSignalScorer.fallbackAnalysis(
+            "Cash In received for GHS 400.00 from ADOM TRADING HUB. Current Balance GHS 400.00 " +
+                "Available Balance GHS 400.00. Transaction ID: 83655818522. Fee charged: GHS 0. " +
+                "Cash in (Deposit) is a free transaction on MTN Mobile Money. Please do not pay any fees for it"
+        )
+        assertEquals(RiskLabel.Safe, legitCashIn.label)
+        assertEquals(ScamType.None, legitCashIn.scamType)
+
+        // Comma-formatted GHS amount from dataset normalizes cleanly to [AMOUNT].
+        val normalizedComma = ScamTextNormalizer.normalize(
+            "You have won GHS 5,000.00 from MTN anniversary promo. Call 0598821345."
+        )
+        assertTrue("Expected [AMOUNT] in: $normalizedComma", normalizedComma.contains("[AMOUNT]"))
+        assertFalse(normalizedComma.contains("5,000"))
+
+        // Real OCR-garbled fake_cash_in from guard_unified_dataset.csv flags as FakeReversal.
+        val forgedCashIn = RiskSignalScorer.fallbackAnalysis(
+            "Cash in reicevied for GHS300.00 from GOD IS LOVE ENT .CurenBalan GHS800.97AalibleBalanGHS800.97TRANSATION. id-287458574"
+        )
+        assertEquals(ScamType.FakeReversal, forgedCashIn.scamType)
+        assertTrue(forgedCashIn.label != RiskLabel.Safe)
+
+        // Real missing-balance fake_cash_in from guard_unified_dataset.csv flags as FakeReversal.
+        val missingBalance = RiskSignalScorer.fallbackAnalysis(
+            "Cash In received for GHS 350.50 from CLEMENT BOAKYE VENTURES. Current Balance GHS Available Balance GHS Transaction ID: 31017575272."
+        )
+        assertEquals(ScamType.FakeReversal, missingBalance.scamType)
+        assertTrue(missingBalance.label != RiskLabel.Safe)
+
+        // Real account_block from guard_unified_dataset.csv flags as SimBlockThreat (Danger with urgency).
+        val accountBlock = RiskSignalScorer.fallbackAnalysis(
+            "Sorry your MTN MobileMoney account has been BLOCKED due to suspicious activity. Call immediately 0554382910 to reactivate."
+        )
+        assertEquals(ScamType.SimBlockThreat, accountBlock.scamType)
+        assertTrue(accountBlock.label != RiskLabel.Safe)
     }
 
     // --- Proposal 4: One-Tap Callback ---

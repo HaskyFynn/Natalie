@@ -398,9 +398,45 @@ class MainActivity : AppCompatActivity() {
                 }
                 "decisionpoint" -> {
                     // Proposal 2 preview: deep RAIL-teal one-rule Decision-Point card floating over other apps.
+                    val mode = uri.getQueryParameter("mode")?.lowercase(Locale.US) ?: "card"
                     if (!GuardOverlayService.canDrawOverlays(this)) {
                         Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
                         startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else if (mode == "accessibility") {
+                        GuardPreferences.setDecisionPointEnabled(this, true)
+                        startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
+                    } else if (mode == "live") {
+                        // Armed live demo: Guard stays a quiet edge handle on the unknown call
+                        // and opens the Decision-Point card automatically ONLY when the user opens
+                        // the mid-call Keypad, a *170#/STK USSD prompt, the Dialer, or a MoMo app.
+                        if (!DecisionPointMonitor.hasAnyMonitorPermission(this)) {
+                            Toast.makeText(
+                                this,
+                                "Enable MoMoGuard Decision-Point Shield in Accessibility (or Usage Access) first.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
+                        } else {
+                            GuardPreferences.setDecisionPointEnabled(this, true)
+                            GuardOverlayService.showCallAlert(
+                                context = this,
+                                number = "+233 50 267 9402",
+                                displayName = "+233 50 267 9402",
+                                knownContact = false,
+                                label = RiskLabel.Watch,
+                                score = 45,
+                                title = "Unknown caller",
+                                detail = "Guard stays quiet until you open the keypad, a *170#/USSD prompt, or a MoMo app.",
+                                showBanner = false,
+                                scamType = ScamType.PinOrOtpRequest
+                            )
+                            Toast.makeText(
+                                this,
+                                "Unknown call active (quiet handle). Open the Keypad, *170#, or a MoMo app to trigger.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            moveTaskToBack(true)
+                        }
                     } else {
                         GuardOverlayService.showDecisionPointPreview(this, ScamType.PinOrOtpRequest)
                         moveTaskToBack(true)

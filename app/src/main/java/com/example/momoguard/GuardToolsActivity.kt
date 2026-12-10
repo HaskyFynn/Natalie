@@ -161,17 +161,17 @@ class GuardToolsActivity : AppCompatActivity() {
 
         switchDecisionPoint.setOnCheckedChangeListener { _, isChecked ->
             if (updatingPrototypeSwitches) return@setOnCheckedChangeListener
-            if (isChecked && !DecisionPointMonitor.hasUsageStatsAccess(this)) {
+            if (isChecked && !DecisionPointMonitor.hasAnyMonitorPermission(this)) {
                 GuardPreferences.setDecisionPointEnabled(this, false)
                 updatingPrototypeSwitches = true
                 switchDecisionPoint.isChecked = false
                 updatingPrototypeSwitches = false
                 Toast.makeText(
                     this,
-                    "Grant Usage Access first to enable opt-in Decision-Point protection.",
+                    "Enable Accessibility or Usage Access first for opt-in Decision-Point protection.",
                     Toast.LENGTH_LONG
                 ).show()
-                startActivity(DecisionPointMonitor.usageAccessSettingsIntent())
+                startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
                 return@setOnCheckedChangeListener
             }
             GuardPreferences.setDecisionPointEnabled(this, isChecked)
@@ -179,7 +179,7 @@ class GuardToolsActivity : AppCompatActivity() {
         }
 
         btnGrantUsageAccess.setOnClickListener {
-            startActivity(DecisionPointMonitor.usageAccessSettingsIntent())
+            startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
         }
 
         btnPreviewDecisionPoint.setOnClickListener {
@@ -379,8 +379,10 @@ class GuardToolsActivity : AppCompatActivity() {
     }
 
     private fun renderPrototypeState() {
+        val accessibilityGranted = GuardDecisionAccessibilityService.isEnabled(this)
         val usageGranted = DecisionPointMonitor.hasUsageStatsAccess(this)
-        val decisionEnabled = GuardPreferences.isDecisionPointEnabled(this) && usageGranted
+        val anyMonitorGranted = accessibilityGranted || usageGranted
+        val decisionEnabled = GuardPreferences.isDecisionPointEnabled(this) && anyMonitorGranted
         val pilotSafeConfirm = GuardPreferences.showSafeCallConfirmationForPilot(this)
         val endCallGranted = OneTapCallbackHelper.hasEndCallPermission(this)
 
@@ -389,10 +391,15 @@ class GuardToolsActivity : AppCompatActivity() {
         switchPilotSafeConfirm.isChecked = pilotSafeConfirm
         updatingPrototypeSwitches = false
 
+        val monitorLabel = when {
+            accessibilityGranted -> "Keypad + USSD Shield ready"
+            usageGranted -> getString(R.string.prototype_usage_access_ready)
+            else -> getString(R.string.prototype_usage_access_needed)
+        }
         renderPermissionBadge(
             view = tvUsageAccessStatus,
-            granted = usageGranted,
-            grantedText = getString(R.string.prototype_usage_access_ready),
+            granted = anyMonitorGranted,
+            grantedText = monitorLabel,
             missingText = getString(R.string.prototype_usage_access_needed)
         )
         renderPermissionBadge(
@@ -408,7 +415,8 @@ class GuardToolsActivity : AppCompatActivity() {
             timestamp = System.currentTimeMillis(),
             label = analysis.label,
             score = analysis.score,
-            snippet = analysis.input.replace(Regex("\\s+"), " ").take(110)
+            snippet = analysis.input.replace(Regex("\\s+"), " ").take(110),
+            scamType = analysis.scamType
         )
         val history = loadHistory().toMutableList()
         history.removeAll { it.snippet == item.snippet }
@@ -422,6 +430,7 @@ class GuardToolsActivity : AppCompatActivity() {
                     .put("label", entry.label.name)
                     .put("score", entry.score)
                     .put("snippet", entry.snippet)
+                    .put("scam_type", entry.scamType.name)
             )
         }
         historyPrefs.edit().putString(historyKey, json.toString()).apply()
@@ -437,12 +446,14 @@ class GuardToolsActivity : AppCompatActivity() {
                 val label = runCatching {
                     RiskLabel.valueOf(item.optString("label", RiskLabel.Watch.name))
                 }.getOrDefault(RiskLabel.Watch)
+                val scamType = ScamType.fromNameOrNull(item.optString("scam_type")) ?: ScamType.None
                 add(
                     ScanHistoryItem(
                         timestamp = item.optLong("timestamp"),
                         label = label,
                         score = item.optInt("score"),
-                        snippet = item.optString("snippet")
+                        snippet = item.optString("snippet"),
+                        scamType = scamType
                     )
                 )
             }
@@ -480,8 +491,14 @@ class GuardToolsActivity : AppCompatActivity() {
             }
         }
 
+        val scamLabel = item.scamType.label(twi = false)
+        val dateText = historyDateFormat.format(Date(item.timestamp))
         val headline = TextView(this).apply {
-            text = "${item.label.displayName} | ${item.score}% | ${historyDateFormat.format(Date(item.timestamp))}"
+            text = if (scamLabel.isNotBlank() && item.label != RiskLabel.Safe) {
+                "${item.label.displayName} · $scamLabel · $dateText"
+            } else {
+                "${item.label.displayName} · $dateText"
+            }
             setTextColor(
                 color(
                     when (item.label) {
@@ -554,6 +571,7 @@ class GuardToolsActivity : AppCompatActivity() {
         val timestamp: Long,
         val label: RiskLabel,
         val score: Int,
-        val snippet: String
+        val snippet: String,
+        val scamType: ScamType = ScamType.None
     )
 }

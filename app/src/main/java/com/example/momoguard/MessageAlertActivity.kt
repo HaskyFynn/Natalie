@@ -58,12 +58,13 @@ class MessageAlertActivity : AppCompatActivity() {
         val sender = intent.getStringExtra("sender").orEmpty()
         val address = intent.getStringExtra("address").orEmpty()
         val body = intent.getStringExtra("body").orEmpty()
-        val score = intent.getIntExtra("score", 0)
         val title = intent.getStringExtra("title").orEmpty().ifBlank { "Message alert" }
         val detail = intent.getStringExtra("detail").orEmpty()
         val label = runCatching {
             RiskLabel.valueOf(intent.getStringExtra("label").orEmpty())
         }.getOrDefault(RiskLabel.Watch)
+        val scamType = ScamType.fromNameOrNull(intent.getStringExtra("scam_type"))
+            ?: if (label == RiskLabel.Safe) ScamType.None else RiskSignalScorer.classifyScamType(body, label)
 
         val accentColor = when (label) {
             RiskLabel.Safe -> R.color.guard_safe
@@ -80,21 +81,36 @@ class MessageAlertActivity : AppCompatActivity() {
             RiskLabel.Watch -> R.drawable.bg_pill_warning
             RiskLabel.Danger -> R.drawable.bg_pill_danger
         }
+        val iconRes = when (label) {
+            RiskLabel.Safe -> R.drawable.ic_shield_check
+            RiskLabel.Watch -> R.drawable.ic_warning
+            RiskLabel.Danger -> scamType.dangerIconRes
+        }
+
+        val namedBadge = scamType.label(twi = false).ifBlank {
+            when (label) {
+                RiskLabel.Safe -> "Low risk"
+                RiskLabel.Watch -> "Watch"
+                RiskLabel.Danger -> ScamType.GeneralScam.label(twi = false)
+            }
+        }
 
         tvTitle.text = title
         tvSender.text = if (sender.isBlank()) address else "$sender - $address"
-        tvBadge.text = "$score% likely spam"
+        tvBadge.text = namedBadge
         tvBadge.setBackgroundResource(badgeBackground)
         tvBadge.setTextColor(color(accentColor))
         alertPanel.setBackgroundResource(backgroundRes)
-        tvRiskTitle.text = when (label) {
-            RiskLabel.Safe -> "Low risk message"
-            RiskLabel.Watch -> "Suspicious message"
-            RiskLabel.Danger -> "High risk message"
+        tvRiskTitle.text = when {
+            label == RiskLabel.Safe -> "Low risk message"
+            scamType != ScamType.None -> scamType.headline(twi = false)
+            label == RiskLabel.Watch -> "Suspicious message"
+            else -> "High risk message"
         }
         tvRiskTitle.setTextColor(color(accentColor))
-        tvRiskDetail.text = detail
+        tvRiskDetail.text = detail.ifBlank { scamType.rule(twi = false) }
         tvMessageBody.text = body
+        ivStatus.setImageResource(iconRes)
         ivStatus.setColorFilter(color(accentColor))
     }
 

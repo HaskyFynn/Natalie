@@ -135,6 +135,21 @@
                 android:value="Real-time scam warning handle and banner over Phone and SMS apps" />
         </service>
 
+        <!-- Proposal 2 (Opt-In Research Prototype, OFF by default): detects mid-call Keypad tap,
+             *170#/STK USSD prompts, and MoMo app switches ONLY during/5m after an unknown call. -->
+        <service
+            android:name=".GuardDecisionAccessibilityService"
+            android:exported="true"
+            android:label="@string/accessibility_decision_point_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/decision_point_accessibility_config" />
+        </service>
+
         <service
             android:name=".GuardCallScreeningService"
             android:exported="true"

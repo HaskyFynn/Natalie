@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeViewClicked"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagIncludeNotImportantViews"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_decision_point_desc"
+    android:notificationTimeout="150"
+    android:packageNames="com.google.android.dialer,com.android.dialer,com.samsung.android.dialer,com.samsung.android.incallui,com.sh.smart.caller,com.transsion.dialer,com.android.phone,com.android.stk,com.mtn.momo,com.mtn.momoconsumer,com.my.mtn,com.mtn.gh.mymtn,com.vodafone.cash,com.telecel.play,com.telecel.cash,com.airteltigo.money,com.hubtel.app,com.zeepay.mobile" />

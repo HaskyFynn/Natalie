@@ -137,10 +137,11 @@ object OneTapCallbackHelper {
      */
     fun hangUpAndDial(context: Context, number: String = NCA_CALL_CENTRE_CODE): Boolean {
         val appContext = context.applicationContext
-        val ended = tryEndActiveCall(appContext)
+        val callOngoing = isInOngoingCall(appContext)
+        val ended = if (callOngoing) tryEndActiveCall(appContext) else false
 
         val delay = if (ended) HANGUP_TO_DIAL_DELAY_MS else 0L
-        if (!ended && number.isNotBlank()) {
+        if (callOngoing && !ended && number.isNotBlank()) {
             Toast.makeText(
                 appContext,
                 appContext.getString(R.string.callback_fallback_toast, number),
@@ -149,10 +150,25 @@ object OneTapCallbackHelper {
         }
 
         Handler(Looper.getMainLooper()).postDelayed({
-            launchDialOrCall(appContext, number, allowDirectCall = ended)
+            launchDialOrCall(appContext, number, allowDirectCall = ended || !callOngoing)
         }, delay)
 
         return ended
+    }
+
+    private fun isInOngoingCall(context: Context): Boolean {
+        if (DialerCallManager.hasActiveCall()) return true
+        val hasPhoneState = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_PHONE_STATE
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPhoneState) return GuardOverlayService.isCallActive
+        return runCatching {
+            val tm = context.getSystemService(TelephonyManager::class.java)
+            @Suppress("DEPRECATION")
+            val state = tm?.callState ?: TelephonyManager.CALL_STATE_IDLE
+            state != TelephonyManager.CALL_STATE_IDLE
+        }.getOrDefault(GuardOverlayService.isCallActive)
     }
 
     @android.annotation.SuppressLint("MissingPermission")

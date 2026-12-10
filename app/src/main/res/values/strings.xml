@@ -113,4 +113,6 @@
     <string name="prototype_usage_access_needed">Usage Access off</string>
     <string name="prototype_end_call_ready">One-Tap Hang-Up ready</string>
     <string name="prototype_end_call_needed">Dialer fallback active</string>
+    <string name="accessibility_decision_point_label">MoMoGuard Decision-Point Shield (Research)</string>
+    <string name="accessibility_decision_point_desc">Optional research prototype: active ONLY during an unknown call (and 5 min after) to warn when you open the keypad, a *170# / USSD prompt, or a MoMo app. Never reads PINs, messages, or other apps.</string>
 </resources>

@@ -119,9 +119,11 @@ object ScamTextNormalizer {
 
     private val ussdRegex = Regex("\\*\\d{2,4}(?:\\*[0-9*]+)*#")
     private val amountRegex = Regex(
-        "(?i)\\b(?:ghs|ghc|gh¢|gh₵|cedis?)\\s*\\d+(?:[.,]\\d{1,2})?\\b|" +
+        "(?i)\\b(?:ghs|ghc|gh¢|gh₵|cedis?)\\s*\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?\\b|" +
+            "(?i)\\b(?:ghs|ghc|gh¢|gh₵|cedis?)\\s*\\d+(?:[.,]\\d{1,2})?\\b|" +
+            "(?i)\\b\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?\\s*(?:ghs|ghc|gh¢|gh₵|cedis?)\\b|" +
             "(?i)\\b\\d+(?:[.,]\\d{1,2})?\\s*(?:ghs|ghc|gh¢|gh₵|cedis?)\\b|" +
-            "₵\\s*\\d+(?:[.,]\\d{1,2})?"
+            "₵\\s*\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|₵\\s*\\d+(?:[.,]\\d{1,2})?"
     )
     private val phoneRegex = Regex(
         "(?<!\\w)(?:\\+?233[\\s-]?\\d{2}[\\s-]?\\d{3}[\\s-]?\\d{4}|0\\d{2}[\\s-]?\\d{3}[\\s-]?\\d{4})(?!\\w)"

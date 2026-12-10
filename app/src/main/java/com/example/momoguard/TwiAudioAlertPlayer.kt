@@ -2,6 +2,8 @@ package com.example.momoguard
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import java.util.Locale
@@ -16,13 +18,19 @@ import java.util.Locale
  */
 class TwiAudioAlertPlayer(
     context: Context,
-    private val onSpeakingChanged: ((Boolean) -> Unit)? = null
+    private var onSpeakingChanged: ((Boolean) -> Unit)? = null
 ) {
     private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var ready = false
     private var pendingText: String? = null
+    @Volatile
     private var speaking = false
+
+    fun setOnSpeakingChangedListener(listener: ((Boolean) -> Unit)?) {
+        onSpeakingChanged = listener
+    }
 
     fun speakDanger(scamType: ScamType, customTwiText: String? = null) {
         val text = customTwiText?.takeIf { it.isNotBlank() }
@@ -65,6 +73,7 @@ class TwiAudioAlertPlayer(
     }
 
     fun release() {
+        onSpeakingChanged = null
         stop()
         runCatching { tts?.shutdown() }
         tts = null
@@ -114,7 +123,9 @@ class TwiAudioAlertPlayer(
     private fun updateSpeaking(isNowSpeaking: Boolean) {
         if (speaking == isNowSpeaking) return
         speaking = isNowSpeaking
-        onSpeakingChanged?.invoke(isNowSpeaking)
+        mainHandler.post {
+            onSpeakingChanged?.invoke(isNowSpeaking)
+        }
     }
 
     private companion object {
