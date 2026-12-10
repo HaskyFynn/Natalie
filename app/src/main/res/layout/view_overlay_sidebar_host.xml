@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full-screen overlay container that hosts the dim scrim and slide-in Guard sidebar over any app. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/overlaySidebarHost"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true">
+
+    <!-- Placeholder handle views (hidden here because the floating handle lives in its own Window) -->
+    <FrameLayout
+        android:id="@+id/sidebarHandleTouch"
+        android:layout_width="1dp"
+        android:layout_height="1dp"
+        android:visibility="gone">
+
+        <FrameLayout
+            android:id="@+id/sidebarHandlePill"
+            android:layout_width="1dp"
+            android:layout_height="1dp">
+
+            <ImageView
+                android:id="@+id/ivSidebarHandleChevron"
+                android:layout_width="1dp"
+                android:layout_height="1dp"
+                android:contentDescription="@null" />
+        </FrameLayout>
+    </FrameLayout>
+
+    <View
+        android:id="@+id/sidebarScrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:alpha="0"
+        android:background="@color/guard_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
+    <include layout="@layout/view_incall_guard_sidebar" />
+</FrameLayout>

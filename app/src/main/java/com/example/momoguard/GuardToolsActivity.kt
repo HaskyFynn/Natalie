@@ -23,10 +23,12 @@ import java.util.Locale
 class GuardToolsActivity : AppCompatActivity() {
 
     private val permissionRequestCode = 1001
+    private val endCallPermissionRequestCode = 1002
     private val permissions = arrayOf(
         Manifest.permission.READ_PHONE_STATE,
         Manifest.permission.READ_CONTACTS
     )
+    private var updatingPrototypeSwitches = false
 
     private lateinit var analyzer: MomoGuardAnalyzer
     private lateinit var tvStatus: TextView
@@ -44,6 +46,13 @@ class GuardToolsActivity : AppCompatActivity() {
     private lateinit var tvHistoryEmpty: TextView
     private lateinit var historyList: LinearLayout
     private lateinit var btnClearHistory: Button
+    private lateinit var switchDecisionPoint: androidx.appcompat.widget.SwitchCompat
+    private lateinit var tvUsageAccessStatus: TextView
+    private lateinit var btnGrantUsageAccess: Button
+    private lateinit var btnPreviewDecisionPoint: Button
+    private lateinit var switchPilotSafeConfirm: androidx.appcompat.widget.SwitchCompat
+    private lateinit var tvEndCallStatus: TextView
+    private lateinit var btnGrantEndCall: Button
     private lateinit var historyPrefs: SharedPreferences
     private val historyDateFormat = SimpleDateFormat("MMM d, HH:mm", Locale.US)
 
@@ -56,10 +65,17 @@ class GuardToolsActivity : AppCompatActivity() {
         bindViews()
         bindActions()
         renderPermissionState()
+        renderPrototypeState()
         renderHistory()
         checkAndRequestPermissions()
         warmUpModel()
         handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        renderPermissionState()
+        renderPrototypeState()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -89,6 +105,13 @@ class GuardToolsActivity : AppCompatActivity() {
         tvHistoryEmpty = findViewById(R.id.tvHistoryEmpty)
         historyList = findViewById(R.id.historyList)
         btnClearHistory = findViewById(R.id.btnClearHistory)
+        switchDecisionPoint = findViewById(R.id.switchDecisionPoint)
+        tvUsageAccessStatus = findViewById(R.id.tvUsageAccessStatus)
+        btnGrantUsageAccess = findViewById(R.id.btnGrantUsageAccess)
+        btnPreviewDecisionPoint = findViewById(R.id.btnPreviewDecisionPoint)
+        switchPilotSafeConfirm = findViewById(R.id.switchPilotSafeConfirm)
+        tvEndCallStatus = findViewById(R.id.tvEndCallStatus)
+        btnGrantEndCall = findViewById(R.id.btnGrantEndCall)
     }
 
     private fun bindActions() {
@@ -100,6 +123,90 @@ class GuardToolsActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnDemoKnown).setOnClickListener {
             val number = etNumber.text.toString().ifBlank { "0551111111" }
             openPopup(number, mode = "demo_known", analysisText = safeSample)
+        }
+
+        findViewById<Button>(R.id.btnDemoInCallSidebar).setOnClickListener {
+            val number = etNumber.text.toString().ifBlank { "+233 24 000 0000" }
+            startActivity(
+                Intent(this, CallSessionActivity::class.java).apply {
+                    putExtra(CallSessionActivity.EXTRA_DEMO_MODE, true)
+                    putExtra(CallSessionActivity.EXTRA_DEMO_NUMBER, number)
+                    putExtra(CallSessionActivity.EXTRA_DEMO_SCORE, 82)
+                    putExtra(CallSessionActivity.EXTRA_DEMO_LABEL, RiskLabel.Danger.name)
+                }
+            )
+        }
+
+        findViewById<Button>(R.id.btnDemoFloatingOverlay).setOnClickListener {
+            if (!GuardOverlayService.canDrawOverlays(this)) {
+                Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                return@setOnClickListener
+            }
+            val number = etNumber.text.toString().ifBlank { "+233 24 000 0000" }
+            GuardOverlayService.showCallAlert(
+                context = this,
+                number = number,
+                displayName = number,
+                knownContact = false,
+                label = RiskLabel.Danger,
+                score = 82,
+                title = ScamType.PinOrOtpRequest.headline(twi = false),
+                detail = ScamType.PinOrOtpRequest.rule(twi = false),
+                showBanner = true,
+                scamType = ScamType.PinOrOtpRequest
+            )
+            Toast.makeText(this, R.string.overlay_started_toast, Toast.LENGTH_LONG).show()
+        }
+
+        switchDecisionPoint.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingPrototypeSwitches) return@setOnCheckedChangeListener
+            if (isChecked && !DecisionPointMonitor.hasAnyMonitorPermission(this)) {
+                GuardPreferences.setDecisionPointEnabled(this, false)
+                updatingPrototypeSwitches = true
+                switchDecisionPoint.isChecked = false
+                updatingPrototypeSwitches = false
+                Toast.makeText(
+                    this,
+                    "Enable Accessibility or Usage Access first for opt-in Decision-Point protection.",
+                    Toast.LENGTH_LONG
+                ).show()
+                startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
+                return@setOnCheckedChangeListener
+            }
+            GuardPreferences.setDecisionPointEnabled(this, isChecked)
+            renderPrototypeState()
+        }
+
+        btnGrantUsageAccess.setOnClickListener {
+            startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
+        }
+
+        btnPreviewDecisionPoint.setOnClickListener {
+            if (!GuardOverlayService.canDrawOverlays(this)) {
+                Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                return@setOnClickListener
+            }
+            GuardOverlayService.showDecisionPointPreview(this, ScamType.PinOrOtpRequest)
+            moveTaskToBack(true)
+        }
+
+        switchPilotSafeConfirm.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingPrototypeSwitches) return@setOnCheckedChangeListener
+            GuardPreferences.setShowSafeCallConfirmationForPilot(this, isChecked)
+        }
+
+        btnGrantEndCall.setOnClickListener {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.ANSWER_PHONE_CALLS, Manifest.permission.CALL_PHONE),
+                    endCallPermissionRequestCode
+                )
+            } else {
+                Toast.makeText(this, "Android 9+ is needed for automatic hang-up; dialer fallback is active.", Toast.LENGTH_SHORT).show()
+            }
         }
 
         findViewById<Button>(R.id.btnSampleScam).setOnClickListener {
@@ -198,9 +305,17 @@ class GuardToolsActivity : AppCompatActivity() {
 
         resultPanel.visibility = View.VISIBLE
         resultPanel.setBackgroundResource(riskBackground)
-        tvRiskLabel.text = "${analysis.label.displayName}: ${analysis.score}% fraud probability"
+        tvRiskLabel.text = if (analysis.scamType != ScamType.None) {
+            "${analysis.label.displayName} · ${analysis.scamType.label(twi = false)}"
+        } else {
+            analysis.label.displayName
+        }
         tvRiskLabel.setTextColor(color(riskColor))
-        tvRiskScore.text = "Safe ${(analysis.safeProbability * 100).toInt()}% | model ${analysis.source} | ${analysis.latencyMs} ms"
+        tvRiskScore.text = if (analysis.scamType != ScamType.None) {
+            "Twi: ${analysis.scamType.label(twi = true)} · cleaned text · ${analysis.latencyMs} ms"
+        } else {
+            "Cleaned text checked · model ${analysis.source} · ${analysis.latencyMs} ms"
+        }
         tvRiskTags.text = analysis.tags.joinToString(separator = "\n") { "- $it" }
         tvRiskAdvice.text = safetyAdviceFor(analysis)
         saveHistory(analysis)
@@ -263,12 +378,45 @@ class GuardToolsActivity : AppCompatActivity() {
         view.setTextColor(color(if (granted) R.color.guard_safe else R.color.guard_warning))
     }
 
+    private fun renderPrototypeState() {
+        val accessibilityGranted = GuardDecisionAccessibilityService.isEnabled(this)
+        val usageGranted = DecisionPointMonitor.hasUsageStatsAccess(this)
+        val anyMonitorGranted = accessibilityGranted || usageGranted
+        val decisionEnabled = GuardPreferences.isDecisionPointEnabled(this) && anyMonitorGranted
+        val pilotSafeConfirm = GuardPreferences.showSafeCallConfirmationForPilot(this)
+        val endCallGranted = OneTapCallbackHelper.hasEndCallPermission(this)
+
+        updatingPrototypeSwitches = true
+        switchDecisionPoint.isChecked = decisionEnabled
+        switchPilotSafeConfirm.isChecked = pilotSafeConfirm
+        updatingPrototypeSwitches = false
+
+        val monitorLabel = when {
+            accessibilityGranted -> "Keypad + USSD Shield ready"
+            usageGranted -> getString(R.string.prototype_usage_access_ready)
+            else -> getString(R.string.prototype_usage_access_needed)
+        }
+        renderPermissionBadge(
+            view = tvUsageAccessStatus,
+            granted = anyMonitorGranted,
+            grantedText = monitorLabel,
+            missingText = getString(R.string.prototype_usage_access_needed)
+        )
+        renderPermissionBadge(
+            view = tvEndCallStatus,
+            granted = endCallGranted,
+            grantedText = getString(R.string.prototype_end_call_ready),
+            missingText = getString(R.string.prototype_end_call_needed)
+        )
+    }
+
     private fun saveHistory(analysis: FraudAnalysis) {
         val item = ScanHistoryItem(
             timestamp = System.currentTimeMillis(),
             label = analysis.label,
             score = analysis.score,
-            snippet = analysis.input.replace(Regex("\\s+"), " ").take(110)
+            snippet = analysis.input.replace(Regex("\\s+"), " ").take(110),
+            scamType = analysis.scamType
         )
         val history = loadHistory().toMutableList()
         history.removeAll { it.snippet == item.snippet }
@@ -282,6 +430,7 @@ class GuardToolsActivity : AppCompatActivity() {
                     .put("label", entry.label.name)
                     .put("score", entry.score)
                     .put("snippet", entry.snippet)
+                    .put("scam_type", entry.scamType.name)
             )
         }
         historyPrefs.edit().putString(historyKey, json.toString()).apply()
@@ -297,12 +446,14 @@ class GuardToolsActivity : AppCompatActivity() {
                 val label = runCatching {
                     RiskLabel.valueOf(item.optString("label", RiskLabel.Watch.name))
                 }.getOrDefault(RiskLabel.Watch)
+                val scamType = ScamType.fromNameOrNull(item.optString("scam_type")) ?: ScamType.None
                 add(
                     ScanHistoryItem(
                         timestamp = item.optLong("timestamp"),
                         label = label,
                         score = item.optInt("score"),
-                        snippet = item.optString("snippet")
+                        snippet = item.optString("snippet"),
+                        scamType = scamType
                     )
                 )
             }
@@ -340,8 +491,14 @@ class GuardToolsActivity : AppCompatActivity() {
             }
         }
 
+        val scamLabel = item.scamType.label(twi = false)
+        val dateText = historyDateFormat.format(Date(item.timestamp))
         val headline = TextView(this).apply {
-            text = "${item.label.displayName} | ${item.score}% | ${historyDateFormat.format(Date(item.timestamp))}"
+            text = if (scamLabel.isNotBlank() && item.label != RiskLabel.Safe) {
+                "${item.label.displayName} · $scamLabel · $dateText"
+            } else {
+                "${item.label.displayName} · $dateText"
+            }
             setTextColor(
                 color(
                     when (item.label) {
@@ -394,6 +551,8 @@ class GuardToolsActivity : AppCompatActivity() {
                     Toast.LENGTH_LONG
                 ).show()
             }
+        } else if (requestCode == endCallPermissionRequestCode) {
+            renderPrototypeState()
         }
     }
 
@@ -412,6 +571,7 @@ class GuardToolsActivity : AppCompatActivity() {
         val timestamp: Long,
         val label: RiskLabel,
         val score: Int,
-        val snippet: String
+        val snippet: String,
+        val scamType: ScamType = ScamType.None
     )
 }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Edge handle attached to the right side of the call screen. Tinted at runtime by risk level. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/guard_primary" />
+    <corners
+        android:bottomLeftRadius="14dp"
+        android:topLeftRadius="14dp" />
+</shape>

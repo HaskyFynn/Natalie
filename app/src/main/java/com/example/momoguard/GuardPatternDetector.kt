@@ -7,7 +7,8 @@ data class CrossChannelPattern(
     val detail: String,
     val severity: RiskLabel,
     val spamScore: Int,
-    val matchedNumber: String
+    val matchedNumber: String,
+    val scamType: ScamType = ScamType.GeneralScam
 )
 
 object GuardPatternDetector {
@@ -34,17 +35,20 @@ object GuardPatternDetector {
         val latest = recentCalls.maxByOrNull { it.timestamp } ?: return null
         val minutesAgo = elapsedMinutes(timestamp - latest.timestamp)
         val callCount = recentCalls.size
-        val title = if (analysis.score >= 75) {
-            "Likely scam sequence"
+        val scamType = if (analysis.scamType != ScamType.None) {
+            analysis.scamType
         } else {
-            "Call and message pattern noticed"
+            RiskSignalScorer.classifyScamType(analysis.input, analysis.label)
+        }
+        val title = scamType.label(twi = false).ifBlank {
+            if (analysis.score >= 75) "Likely scam sequence" else "Call and message pattern noticed"
         }
         val detail = buildString {
             append("This unsaved number called ")
             append(minutesAgo)
-            append(" min ago and has now sent a message scored ")
-            append(analysis.score)
-            append("% likely spam.")
+            append(" min ago and just sent a ")
+            append(scamType.label(twi = false).ifBlank { "suspicious" }.lowercase())
+            append(" message.")
             if (callCount > 1) {
                 append(" It has tried ")
                 append(callCount)
@@ -57,7 +61,8 @@ object GuardPatternDetector {
             detail = detail,
             severity = severity,
             spamScore = analysis.score,
-            matchedNumber = address
+            matchedNumber = address,
+            scamType = scamType
         )
     }
 
@@ -83,18 +88,19 @@ object GuardPatternDetector {
         val minutesAgo = elapsedMinutes(timestamp - riskiest.timestamp)
         val spamScore = riskiest.score ?: 0
         val severity = if (spamScore >= 75) RiskLabel.Danger else RiskLabel.Watch
-        val title = if (severity == RiskLabel.Danger) {
-            "Likely scam call"
-        } else {
-            "Possible follow-up scam call"
+        val scamType = RiskSignalScorer.classifyScamType(riskiest.body, severity)
+        val title = scamType.headline(twi = false).ifBlank {
+            if (severity == RiskLabel.Danger) "Likely scam call" else "Possible follow-up scam call"
         }
-        val detail = "This unsaved number sent a message scored $spamScore% likely spam $minutesAgo min ago and is now calling."
+        val typeName = scamType.label(twi = false).ifBlank { "suspicious" }
+        val detail = "$typeName SMS from this unsaved number $minutesAgo min ago — now calling."
         return CrossChannelPattern(
             title = title,
             detail = detail,
             severity = severity,
             spamScore = spamScore,
-            matchedNumber = address
+            matchedNumber = address,
+            scamType = scamType
         )
     }
 

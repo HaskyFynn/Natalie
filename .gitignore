@@ -13,3 +13,10 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Python ML pipeline virtualenvs & generated artifacts
+.venv/
+ml/__pycache__/
+ml/artifacts/
+ml/splits/
+*.pyc

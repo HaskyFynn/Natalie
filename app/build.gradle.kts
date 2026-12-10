@@ -60,6 +60,7 @@ android {
     buildFeatures {
         compose = false      // we are using XML layouts
         viewBinding = false  // we are not using view binding
+        buildConfig = true   // BuildConfig.DEBUG gates demo-only contacts in PhoneDirectory
     }
 }
 

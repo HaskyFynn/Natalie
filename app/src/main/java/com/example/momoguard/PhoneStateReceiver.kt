@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import android.util.Log
 
@@ -14,11 +15,42 @@ class PhoneStateReceiver : BroadcastReceiver() {
         if (intent.action != TelephonyManager.ACTION_PHONE_STATE_CHANGED) return
 
         val state = intent.getStringExtra(TelephonyManager.EXTRA_STATE).orEmpty()
-        Log.d("MoMoGuard", "Legacy phone state broadcast received: $state")
+        if (state.isBlank()) return
+        val previous = lastState
+        lastState = state
+        Log.d("MoMoGuard", "Phone state broadcast received: $previous -> $state")
 
-        // Real caller identity is now sourced from CallScreeningService and InCallService.
-        // This receiver stays as a compatibility hook for devices that still emit phone state
-        // transitions before the user grants the modern dialer or screening roles.
+        val appContext = context.applicationContext
+        val isDefaultDialer =
+            appContext.getSystemService(TelecomManager::class.java)?.defaultDialerPackage == appContext.packageName
+
+        when (state) {
+            TelephonyManager.EXTRA_STATE_IDLE -> {
+                // All calls ended: remove floating UI immediately; if the user opted into Proposal 2
+                // Decision-Point monitoring and the call was unknown/risky, transition silently to the
+                // 5-minute post-call window.
+                GuardOverlayService.onAllCallsEnded(appContext)
+            }
+            TelephonyManager.EXTRA_STATE_RINGING -> {
+                // Proposal 1: stay invisible if CallScreeningService already marked this call as a saved contact.
+                if (!isDefaultDialer &&
+                    GuardOverlayService.canDrawOverlays(appContext) &&
+                    !GuardOverlayService.isSilentSavedContactCall
+                ) {
+                    GuardOverlayService.showCallHandleIfIdle(appContext)
+                }
+            }
+            TelephonyManager.EXTRA_STATE_OFFHOOK -> {
+                if (!isDefaultDialer && GuardOverlayService.canDrawOverlays(appContext)) {
+                    if (previous == TelephonyManager.EXTRA_STATE_RINGING && GuardOverlayService.hasWaitingCall) {
+                        GuardOverlayService.onWaitingCallResolved(appContext)
+                    } else if (!GuardOverlayService.isSilentSavedContactCall) {
+                        GuardOverlayService.showCallHandleIfIdle(appContext)
+                    }
+                }
+            }
+        }
+
         if (hasDialerRole(context) || hasCallScreeningRole(context)) return
     }
 
@@ -34,5 +66,10 @@ class PhoneStateReceiver : BroadcastReceiver() {
         val roleManager = context.getSystemService(RoleManager::class.java) ?: return false
         return roleManager.isRoleAvailable(RoleManager.ROLE_DIALER) &&
             roleManager.isRoleHeld(RoleManager.ROLE_DIALER)
+    }
+
+    private companion object {
+        @Volatile
+        var lastState: String = TelephonyManager.EXTRA_STATE_IDLE
     }
 }

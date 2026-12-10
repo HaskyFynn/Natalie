@@ -282,6 +282,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (BuildConfig.DEBUG && intent?.data?.scheme == "momoguard") {
+            handleDebugPreviewUri(intent.data)
+            return
+        }
+
         if (intent?.action == Intent.ACTION_DIAL) {
             intent.data?.schemeSpecificPart
                 ?.takeIf { it.isNotBlank() }
@@ -304,6 +309,176 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, GuardToolsActivity::class.java).apply {
             putExtra("prefill_message", sharedText)
         })
+    }
+
+    private fun handleDebugPreviewUri(uri: Uri?) {
+        when (uri?.host) {
+            "preview" -> when (uri.pathSegments.firstOrNull()) {
+                "popup" -> {
+                    val state = uri.getQueryParameter("state") ?: "danger"
+                    val popupIntent = Intent(this, CallPopupActivity::class.java).apply {
+                        putExtra("phone_number", "+233 24 000 0000")
+                        when (state) {
+                            "safe" -> putExtra("mode", "demo_known")
+                            "watch" -> putExtra("mode", "demo_unknown")
+                            else -> {
+                                putExtra("mode", "demo_unknown")
+                                putExtra("pattern_title", "Likely scam call")
+                                putExtra("pattern_detail", "Risky SMS from this number 3 min ago. Do not send money or share a PIN.")
+                                putExtra("pattern_score", 82)
+                                putExtra("pattern_label", RiskLabel.Danger.name)
+                            }
+                        }
+                    }
+                    startActivity(popupIntent)
+                }
+                "sidebar" -> {
+                    val openNow = uri.getQueryParameter("open") == "1"
+                    val withWaiting = uri.getQueryParameter("waiting") == "1"
+                    startActivity(
+                        Intent(this, CallSessionActivity::class.java).apply {
+                            putExtra(CallSessionActivity.EXTRA_DEMO_MODE, true)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_NUMBER, "+233 24 000 0000")
+                            putExtra(CallSessionActivity.EXTRA_DEMO_SCORE, 82)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_LABEL, RiskLabel.Danger.name)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_OPEN_SIDEBAR, openNow)
+                            putExtra(CallSessionActivity.EXTRA_DEMO_WAITING, withWaiting)
+                        }
+                    )
+                }
+                "overlay" -> {
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else {
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 24 000 0000",
+                            displayName = "+233 24 000 0000",
+                            knownContact = false,
+                            label = RiskLabel.Danger,
+                            score = 82,
+                            title = ScamType.PinOrOtpRequest.headline(twi = false),
+                            detail = ScamType.PinOrOtpRequest.rule(twi = false),
+                            showBanner = true,
+                            scamType = ScamType.PinOrOtpRequest
+                        )
+                        // Send user to Home / stock Phone so they immediately see the overlay floating over other apps.
+                        moveTaskToBack(true)
+                    }
+                }
+                "fatigue" -> {
+                    // Proposal 1 + 3 preview: polymorphic Danger pop-up varied by scam type (pin | telco | reversal | sim | family | prize).
+                    val scamType = when (uri.getQueryParameter("type")?.lowercase(Locale.US)) {
+                        "telco" -> ScamType.FakeTelcoClaim
+                        "reversal" -> ScamType.FakeReversal
+                        "sim" -> ScamType.SimBlockThreat
+                        "family" -> ScamType.FamilyEmergency
+                        "prize" -> ScamType.FakePrize
+                        else -> ScamType.PinOrOtpRequest
+                    }
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else {
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 50 267 9402",
+                            displayName = "+233 50 267 9402",
+                            knownContact = false,
+                            label = RiskLabel.Danger,
+                            score = 88,
+                            title = scamType.headline(twi = false),
+                            detail = scamType.rule(twi = false),
+                            showBanner = true,
+                            scamType = scamType
+                        )
+                        moveTaskToBack(true)
+                    }
+                }
+                "decisionpoint" -> {
+                    // Proposal 2 preview: deep RAIL-teal one-rule Decision-Point card floating over other apps.
+                    val mode = uri.getQueryParameter("mode")?.lowercase(Locale.US) ?: "card"
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else if (mode == "accessibility") {
+                        GuardPreferences.setDecisionPointEnabled(this, true)
+                        startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
+                    } else if (mode == "live") {
+                        // Armed live demo: Guard stays a quiet edge handle on the unknown call
+                        // and opens the Decision-Point card automatically ONLY when the user opens
+                        // the mid-call Keypad, a *170#/STK USSD prompt, the Dialer, or a MoMo app.
+                        if (!DecisionPointMonitor.hasAnyMonitorPermission(this)) {
+                            Toast.makeText(
+                                this,
+                                "Enable MoMoGuard Decision-Point Shield in Accessibility (or Usage Access) first.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            startActivity(GuardDecisionAccessibilityService.accessibilitySettingsIntent())
+                        } else {
+                            GuardPreferences.setDecisionPointEnabled(this, true)
+                            GuardOverlayService.showCallAlert(
+                                context = this,
+                                number = "+233 50 267 9402",
+                                displayName = "+233 50 267 9402",
+                                knownContact = false,
+                                label = RiskLabel.Watch,
+                                score = 45,
+                                title = "Unknown caller",
+                                detail = "Guard stays quiet until you open the keypad, a *170#/USSD prompt, or a MoMo app.",
+                                showBanner = false,
+                                scamType = ScamType.PinOrOtpRequest
+                            )
+                            Toast.makeText(
+                                this,
+                                "Unknown call active (quiet handle). Open the Keypad, *170#, or a MoMo app to trigger.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                            moveTaskToBack(true)
+                        }
+                    } else {
+                        GuardOverlayService.showDecisionPointPreview(this, ScamType.PinOrOtpRequest)
+                        moveTaskToBack(true)
+                    }
+                }
+                "callwaiting" -> {
+                    if (!GuardOverlayService.canDrawOverlays(this)) {
+                        Toast.makeText(this, R.string.overlay_permission_prompt, Toast.LENGTH_LONG).show()
+                        startActivity(GuardOverlayService.overlayPermissionIntent(this))
+                    } else {
+                        // Step 1: active saved-contact call (quiet green edge handle).
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 24 111 2233",
+                            displayName = "Mom",
+                            knownContact = true,
+                            label = RiskLabel.Safe,
+                            score = 10,
+                            title = "Saved contact",
+                            detail = "Saved in your contacts. Guard stays quiet during the call.",
+                            showBanner = false,
+                            scamType = ScamType.None
+                        )
+                        // Step 2: incoming scam call arrives during the active call (call waiting).
+                        GuardOverlayService.showCallAlert(
+                            context = this,
+                            number = "+233 50 267 9402",
+                            displayName = "+233 50 267 9402",
+                            knownContact = false,
+                            label = RiskLabel.Danger,
+                            score = 82,
+                            title = ScamType.FakeReversal.headline(twi = false),
+                            detail = ScamType.FakeReversal.rule(twi = false),
+                            showBanner = true,
+                            isCallWaiting = true,
+                            scamType = ScamType.FakeReversal
+                        )
+                        moveTaskToBack(true)
+                    }
+                }
+            }
+        }
     }
 
     private fun switchPage(page: HomePage) {

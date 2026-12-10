@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deep RAIL-teal Decision-Point one-rule card (Proposal 2: Act at the Decision Point). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/guard_primary_dark" />
+    <corners android:radius="24dp" />
+</shape>

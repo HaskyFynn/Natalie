@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 
 object GuardAlertDispatcher {
     private const val messageChannelId = "guard_message_alerts"
+    private const val messageWatchChannelId = "guard_message_watch"
     private const val callChannelId = "guard_call_alerts"
 
     fun dispatchIncomingMessageAlert(
@@ -25,7 +26,12 @@ object GuardAlertDispatcher {
         if (analysis.label == RiskLabel.Safe) return
 
         ensureChannels(context)
-        val popupIntent = messagePopupIntent(context, message, analysis, pattern)
+        val effectiveLabel = pattern?.severity ?: analysis.label
+        val isDanger = effectiveLabel == RiskLabel.Danger
+        val scamType = pattern?.scamType?.takeIf { it != ScamType.None }
+            ?: analysis.scamType.takeIf { it != ScamType.None }
+            ?: ScamType.GeneralScam
+        val popupIntent = messagePopupIntent(context, message, analysis, pattern, scamType)
         val threadIntent = PendingIntent.getActivity(
             context,
             message.id.toInt(),
@@ -35,37 +41,41 @@ object GuardAlertDispatcher {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val scamLabel = scamType.label(twi = false).ifBlank { "Possible scam" }
         val title = when {
-            pattern != null -> "${pattern.title} - ${analysis.score}% spam risk"
-            analysis.label == RiskLabel.Danger -> "Likely scam message - ${analysis.score}% spam risk"
-            else -> "Check this message - ${analysis.score}% spam risk"
+            pattern != null -> pattern.title
+            isDanger -> "Danger · $scamLabel"
+            else -> "Watch · $scamLabel"
         }
-        val detail = pattern?.detail ?: analysis.tags.joinToString(separator = " - ")
+        val detail = pattern?.detail ?: analysis.tags.joinToString(separator = " · ")
         val popupPendingIntent = PendingIntent.getActivity(
             context,
             (message.id + 1).toInt(),
             popupIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = NotificationCompat.Builder(context, messageChannelId)
-            .setSmallIcon(R.drawable.ic_warning)
+        // Proposal 1: Watch SMS stays quiet in the notification tray (IMPORTANCE_LOW);
+        // only high-confidence Danger SMS interrupts with a heads-up + floating card.
+        val channelId = if (isDanger) messageChannelId else messageWatchChannelId
+        val builder = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(if (isDanger) scamType.dangerIconRes else R.drawable.ic_warning)
             .setColor(
                 ContextCompat.getColor(
                     context,
-                    if (analysis.label == RiskLabel.Danger) R.color.guard_danger else R.color.guard_warning
+                    if (isDanger) R.color.guard_danger else R.color.guard_warning
                 )
             )
             .setContentTitle(title)
             .setContentText(detail)
             .setStyle(NotificationCompat.BigTextStyle().bigText("$detail\n\n${message.body}"))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (isDanger) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
             .setContentIntent(threadIntent)
             .addAction(0, "Open thread", threadIntent)
             .addAction(0, "View alert", popupPendingIntent)
 
-        if (analysis.label == RiskLabel.Danger || pattern?.severity == RiskLabel.Danger) {
+        if (isDanger) {
             builder.setFullScreenIntent(popupPendingIntent, true)
         }
 
@@ -73,7 +83,20 @@ object GuardAlertDispatcher {
             NotificationManagerCompat.from(context).notify(message.id.toInt(), builder.build())
         }
 
-        if (analysis.label == RiskLabel.Danger || pattern != null) {
+        if (GuardOverlayService.canDrawOverlays(context)) {
+            if (isDanger) {
+                GuardOverlayService.showSmsAlert(
+                    context = context,
+                    sender = message.sender,
+                    address = message.address,
+                    label = effectiveLabel,
+                    score = analysis.score,
+                    title = scamType.headline(twi = false).ifBlank { "Likely scam SMS" },
+                    detail = detail,
+                    scamType = scamType
+                )
+            }
+        } else if (isDanger) {
             runCatching { context.startActivity(popupIntent) }
         }
     }
@@ -84,6 +107,7 @@ object GuardAlertDispatcher {
         pattern: CrossChannelPattern
     ) {
         ensureChannels(context)
+        val scamType = pattern.scamType.takeIf { it != ScamType.None } ?: ScamType.GeneralScam
         val popupIntent = Intent(context, CallPopupActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("phone_number", number)
@@ -93,6 +117,7 @@ object GuardAlertDispatcher {
             putExtra("pattern_detail", pattern.detail)
             putExtra("pattern_score", pattern.spamScore)
             putExtra("pattern_label", pattern.severity.name)
+            putExtra("scam_type", scamType.name)
         }
         val popupPendingIntent = PendingIntent.getActivity(
             context,
@@ -115,14 +140,30 @@ object GuardAlertDispatcher {
         if (canNotify(context)) {
             NotificationManagerCompat.from(context).notify(number.hashCode(), builder.build())
         }
-        runCatching { context.startActivity(popupIntent) }
+        if (GuardOverlayService.canDrawOverlays(context)) {
+            GuardOverlayService.showCallAlert(
+                context = context,
+                number = number,
+                displayName = PhoneDirectory.displayName(context, number),
+                knownContact = PhoneDirectory.trustedContact(context, number),
+                label = pattern.severity,
+                score = pattern.spamScore,
+                title = pattern.title,
+                detail = pattern.detail,
+                showBanner = pattern.severity == RiskLabel.Danger,
+                scamType = scamType
+            )
+        } else {
+            runCatching { context.startActivity(popupIntent) }
+        }
     }
 
     private fun messagePopupIntent(
         context: Context,
         message: GuardMessage,
         analysis: FraudAnalysis,
-        pattern: CrossChannelPattern?
+        pattern: CrossChannelPattern?,
+        scamType: ScamType
     ): Intent {
         return Intent(context, MessageAlertActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -131,8 +172,9 @@ object GuardAlertDispatcher {
             putExtra("body", message.body)
             putExtra("score", analysis.score)
             putExtra("label", analysis.label.name)
+            putExtra("scam_type", scamType.name)
             putExtra("detail", pattern?.detail ?: analysis.tags.joinToString(separator = "\n") { "- $it" })
-            putExtra("title", pattern?.title ?: "Likely scam message")
+            putExtra("title", pattern?.title ?: scamType.headline(twi = false).ifBlank { "Likely scam message" })
         }
     }
 
@@ -141,10 +183,17 @@ object GuardAlertDispatcher {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val messageChannel = NotificationChannel(
             messageChannelId,
-            "Guard message alerts",
+            "Guard danger message alerts",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Heads-up alerts for suspicious incoming messages"
+            description = "Heads-up alerts for high-confidence scam messages"
+        }
+        val watchMessageChannel = NotificationChannel(
+            messageWatchChannelId,
+            "Guard watch message notices",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Quiet tray notices for Watch-level messages without heads-up interruption"
         }
         val callChannel = NotificationChannel(
             callChannelId,
@@ -154,6 +203,7 @@ object GuardAlertDispatcher {
             description = "Urgent alerts when a suspicious message and unknown call form a pattern"
         }
         manager.createNotificationChannel(messageChannel)
+        manager.createNotificationChannel(watchMessageChannel)
         manager.createNotificationChannel(callChannel)
     }
 

@@ -11,9 +11,9 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.exp
-import kotlin.math.roundToInt
 
 data class FraudAnalysis(
     val input: String,
@@ -23,7 +23,8 @@ data class FraudAnalysis(
     val label: RiskLabel,
     val latencyMs: Long,
     val tags: List<String>,
-    val source: String = "TinyBERT ONNX INT8"
+    val source: String = "TinyBERT ONNX INT8",
+    val scamType: ScamType = ScamType.None
 )
 
 enum class RiskLabel(val displayName: String) {
@@ -68,7 +69,9 @@ class MomoGuardAnalyzer(private val context: Context) : Closeable {
 
         ensureReady()
 
-        val encoded = tokenizer.encode(cleanText)
+        // Proposal 3: clean GHS/GHC amounts, phone numbers, and *170# USSD strings before tokenizing.
+        val modelInput = ScamTextNormalizer.normalizeForTokenizer(cleanText)
+        val encoded = tokenizer.encode(modelInput)
         val inputIdsTensor = OnnxTensor.createTensor(environment, arrayOf(encoded.inputIds))
         val attentionMaskTensor = OnnxTensor.createTensor(environment, arrayOf(encoded.attentionMask))
         val tokenTypeIdsTensor = OnnxTensor.createTensor(environment, arrayOf(encoded.tokenTypeIds))
@@ -86,23 +89,12 @@ class MomoGuardAnalyzer(private val context: Context) : Closeable {
             val logits = extractLogits(result?.get(0))
             val probabilities = softmax(logits)
             val fraudProbability = probabilities.getOrElse(1) { 0f }
-            val safeProbability = probabilities.getOrElse(0) { 1f - fraudProbability }
             val latencyMs = (SystemClock.elapsedRealtimeNanos() - startedAt) / 1_000_000
-            val score = (fraudProbability * 100f).roundToInt().coerceIn(0, 100)
-            val label = when {
-                fraudProbability >= 0.75f -> RiskLabel.Danger
-                fraudProbability >= 0.45f -> RiskLabel.Watch
-                else -> RiskLabel.Safe
-            }
 
-            FraudAnalysis(
+            RiskSignalScorer.combine(
                 input = cleanText,
-                fraudProbability = fraudProbability,
-                safeProbability = safeProbability,
-                score = score,
-                label = label,
-                latencyMs = latencyMs,
-                tags = riskTags(cleanText, fraudProbability)
+                modelFraudProbability = fraudProbability,
+                latencyMs = latencyMs
             )
         } catch (exception: OrtException) {
             throw IllegalStateException("TinyBERT inference failed: ${exception.message}", exception)
@@ -130,7 +122,10 @@ class MomoGuardAnalyzer(private val context: Context) : Closeable {
                 BertWordPieceTokenizer.fromVocabStream(
                     stream = it,
                     maxLength = MAX_SEQUENCE_LENGTH,
-                    lowercase = false
+                    // vocab.txt is the bert-base-uncased vocabulary (30,522 lowercase entries).
+                    // Input must be lowercased + accent-stripped, otherwise any capitalised
+                    // word ("URGENT", "PIN", "MoMo") collapses to [UNK].
+                    lowercase = true
                 )
             }
             initialized = true
@@ -142,7 +137,12 @@ class MomoGuardAnalyzer(private val context: Context) : Closeable {
             if (!exists()) mkdirs()
         }
         val outFile = File(modelDir, assetName)
-        if (outFile.exists() && outFile.length() > 0L) return outFile
+        val apkLastUpdated = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        }.getOrDefault(0L)
+        if (outFile.exists() && outFile.length() > 0L && outFile.lastModified() >= apkLastUpdated) {
+            return outFile
+        }
 
         context.assets.open(assetName).use { input ->
             FileOutputStream(outFile).use { output ->
@@ -173,32 +173,6 @@ class MomoGuardAnalyzer(private val context: Context) : Closeable {
         val exps = logits.map { exp((it - max).toDouble()) }
         val sum = exps.sum().takeIf { it > 0.0 } ?: 1.0
         return exps.map { (it / sum).toFloat() }.toFloatArray()
-    }
-
-    private fun riskTags(text: String, fraudProbability: Float): List<String> {
-        val normalized = text.lowercase(Locale.US)
-        val tags = mutableListOf<String>()
-
-        if (fraudProbability >= 0.75f) tags += "AI detected a strong fraud pattern"
-        if (Regex("\\b(pin|otp|password|code)\\b").containsMatchIn(normalized)) {
-            tags += "Requests a private security code"
-        }
-        if (Regex("\\b(urgent|immediately|now|blocked|suspended|locked)\\b").containsMatchIn(normalized)) {
-            tags += "Uses urgency or account pressure"
-        }
-        if (Regex("\\b(prize|bonus|cashback|reward|won)\\b").containsMatchIn(normalized)) {
-            tags += "Mentions reward or promotion language"
-        }
-        if (Regex("(https?://|www\\.)").containsMatchIn(normalized)) {
-            tags += "Contains an external link"
-        }
-
-        return tags.ifEmpty {
-            when {
-                fraudProbability >= 0.45f -> listOf("AI confidence is mixed; verify independently")
-                else -> listOf("No major fraud pattern detected")
-            }
-        }
     }
 
     override fun close() {
@@ -260,7 +234,7 @@ internal class BertWordPieceTokenizer private constructor(
                 }
             }
         }.let { value ->
-            if (lowercase) value.lowercase(Locale.US) else value
+            if (lowercase) stripAccents(value.lowercase(Locale.US)) else value
         }
 
         return cleaned
@@ -268,6 +242,19 @@ internal class BertWordPieceTokenizer private constructor(
             .split(Regex("\\s+"))
             .filter { it.isNotBlank() }
             .flatMap(::splitOnPunctuation)
+    }
+
+    /**
+     * Mirrors HuggingFace BasicTokenizer `strip_accents`: NFD-decompose and drop combining marks,
+     * so accented letters map to their base form (e.g. "e\u0301" -> "e") instead of [UNK].
+     */
+    private fun stripAccents(text: String): String {
+        val decomposed = Normalizer.normalize(text, Normalizer.Form.NFD)
+        return buildString(decomposed.length) {
+            decomposed.forEach { char ->
+                if (Character.getType(char) != Character.NON_SPACING_MARK.toInt()) append(char)
+            }
+        }
     }
 
     private fun splitOnPunctuation(token: String): List<String> {
