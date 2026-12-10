@@ -137,7 +137,12 @@ class MomoGuardAnalyzer(private val context: Context) : Closeable {
             if (!exists()) mkdirs()
         }
         val outFile = File(modelDir, assetName)
-        if (outFile.exists() && outFile.length() > 0L) return outFile
+        val apkLastUpdated = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        }.getOrDefault(0L)
+        if (outFile.exists() && outFile.length() > 0L && outFile.lastModified() >= apkLastUpdated) {
+            return outFile
+        }
 
         context.assets.open(assetName).use { input ->
             FileOutputStream(outFile).use { output ->

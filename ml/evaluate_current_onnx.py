@@ -17,9 +17,8 @@ import numpy as np
 import onnxruntime as ort
 import pandas as pd
 from sklearn.metrics import classification_report, f1_score, precision_score, recall_score, roc_auc_score
-from transformers import BertTokenizerFast
 
-from text_normalizer import dedup_key, normalize_for_tokenizer
+from text_normalizer import AndroidWordPieceTokenizer, dedup_key, normalize_for_tokenizer
 
 MAX_LENGTH = 128
 WATCH_THRESHOLD = 0.45
@@ -34,7 +33,7 @@ def softmax(logits: np.ndarray) -> np.ndarray:
 
 def run_onnx_inference(
     session: ort.InferenceSession,
-    tokenizer: BertTokenizerFast,
+    tokenizer: AndroidWordPieceTokenizer,
     texts: list[str],
     batch_size: int = 64,
 ) -> tuple[np.ndarray, float]:
@@ -44,19 +43,13 @@ def run_onnx_inference(
     t0 = time.perf_counter()
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
-        enc = tokenizer(
-            batch,
-            padding="max_length",
-            truncation=True,
-            max_length=MAX_LENGTH,
-            return_tensors="np",
-        )
+        enc = tokenizer.encode_batch(batch)
         feed = {
-            "input_ids": enc["input_ids"].astype(np.int64),
-            "attention_mask": enc["attention_mask"].astype(np.int64),
+            "input_ids": enc["input_ids"],
+            "attention_mask": enc["attention_mask"],
         }
         if "token_type_ids" in input_names:
-            feed["token_type_ids"] = enc["token_type_ids"].astype(np.int64)
+            feed["token_type_ids"] = enc["token_type_ids"]
         logits = session.run(None, feed)[0]
         probs = softmax(logits)[:, 1]
         probs_all.append(probs)
@@ -87,9 +80,14 @@ def main() -> None:
     args = parser.parse_args()
 
     df = pd.read_csv(args.dataset)
-    df = df.dropna(subset=["raw_text", "label"]).copy()
+    df = df.dropna(subset=["raw_text", "label"]).reset_index(drop=True)
     df["raw_text"] = df["raw_text"].astype(str)
     df["label"] = df["label"].astype(int)
+    for col in ("tier", "source", "fraud_type"):
+        if col in df.columns:
+            df[col] = df[col].fillna("unknown").astype(str)
+        else:
+            df[col] = "unknown"
 
     if args.dedup:
         df["dedup_key"] = df["raw_text"].map(dedup_key)
@@ -97,7 +95,9 @@ def main() -> None:
         df = df.drop_duplicates(subset=["dedup_key"]).reset_index(drop=True)
         print(f"Deduplicated: {before} -> {len(df)} unique templates")
 
-    tokenizer = BertTokenizerFast(vocab_file=str(Path(args.vocab)), do_lower_case=True)
+    tokenizer = AndroidWordPieceTokenizer(str(Path(args.vocab)), max_length=MAX_LENGTH, lowercase=True)
+    sanity = tokenizer.encode_one("your mtn momo pin is blocked")[0][:10]
+    print(f"Tokenizer sanity IDs (expect [101, ..., 102], no 100): {sanity}")
     session = ort.InferenceSession(str(Path(args.model)), providers=["CPUExecutionProvider"])
 
     cleaned_texts = [normalize_for_tokenizer(t) for t in df["raw_text"].tolist()]

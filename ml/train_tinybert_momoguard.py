@@ -18,16 +18,19 @@ Usage (from project root):
 from __future__ import annotations
 
 import argparse
+import inspect
 import json
 import shutil
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime as ort
 import pandas as pd
 import torch
 import torch.nn as nn
 from onnxruntime.quantization import QuantType, quantize_dynamic
+from onnxruntime.quantization.shape_inference import quant_pre_process
 from sklearn.metrics import f1_score, precision_score, recall_score, roc_auc_score
 from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, Dataset
@@ -91,18 +94,35 @@ def prepare_clean_splits(
     df = df.drop_duplicates(subset=["dedup_key"]).reset_index(drop=True)
     print(f"Cleaned & deduplicated dataset: {raw_count} -> {len(df)} unique templates")
 
-    # Build a stratification key combining tier + fraud_type (falling back to label for rare strata).
+    # Build a stratification key combining tier + fraud_type, ensuring every stratum
+    # has enough samples to split cleanly into 80/10/10 without single-member strata.
     strat = df["tier"] + "__" + df["fraud_type"] + "__" + df["label"].astype(str)
-    counts = strat.value_counts()
-    rare = counts[counts < 5].index
-    strat = strat.where(~strat.isin(rare), df["tier"] + "__" + df["label"].astype(str))
+
+    def merge_tiny_strata(series: pd.Series, labels: pd.Series, min_count: int) -> pd.Series:
+        s = series.copy()
+        while True:
+            counts = s.value_counts()
+            tiny = counts[counts < min_count].index
+            if len(tiny) == 0:
+                return s
+            for key in tiny:
+                mask = s == key
+                lbl = labels[mask].iloc[0]
+                same_lbl_counts = s[labels == lbl].value_counts()
+                candidates = [k for k in same_lbl_counts.index if k != key]
+                if not candidates:
+                    # Fallback to largest overall stratum if no sibling shares this label.
+                    target = counts.index[0]
+                else:
+                    target = candidates[0]
+                s.loc[mask] = target
+
+    strat = merge_tiny_strata(strat, df["label"], min_count=10)
 
     train_df, temp_df = train_test_split(
         df, test_size=0.20, random_state=seed, stratify=strat
     )
-    strat_temp = strat.loc[temp_df.index]
-    counts_temp = strat_temp.value_counts()
-    strat_temp = strat_temp.where(~strat_temp.isin(counts_temp[counts_temp < 2].index), temp_df["label"].astype(str))
+    strat_temp = merge_tiny_strata(strat.loc[temp_df.index], temp_df["label"], min_count=2)
 
     val_df, test_df = train_test_split(
         temp_df, test_size=0.50, random_state=seed, stratify=strat_temp
@@ -117,19 +137,34 @@ def prepare_clean_splits(
 
 
 def compute_sample_weights(df: pd.DataFrame, momo_boost: float = 2.0) -> list[float]:
-    """Balances positive/negative classes and upweights Ghanaian momo_specific examples."""
-    n = len(df)
-    pos = max(int((df["label"] == 1).sum()), 1)
-    neg = max(int((df["label"] == 0).sum()), 1)
-    w_pos = n / (2.0 * pos)
-    w_neg = n / (2.0 * neg)
+    """
+    Balances fraud vs. legitimate WITHIN each tier so momo_specific legitimate receipts
+    (which are outnumbered ~6:1 by momo_specific fraud templates) carry equal total weight
+    to momo_specific scams—preventing the 92.86% false-positive rate seen in v1.0.
+    """
+    counts: dict[tuple[str, int], int] = {}
+    for tier, label in zip(df["tier"], df["label"]):
+        key = (str(tier), int(label))
+        counts[key] = counts.get(key, 0) + 1
+
+    tier_totals: dict[str, int] = {}
+    for (tier, _), c in counts.items():
+        tier_totals[tier] = tier_totals.get(tier, 0) + c
+
     weights = []
-    for label, tier in zip(df["label"], df["tier"]):
-        w = w_pos if label == 1 else w_neg
-        if tier == "momo_specific":
+    for tier, label in zip(df["tier"], df["label"]):
+        t = str(tier)
+        lbl = int(label)
+        stratum_count = max(counts.get((t, lbl), 1), 1)
+        # Equal positive & negative total weight inside each tier.
+        w = tier_totals[t] / (2.0 * stratum_count)
+        if t == "momo_specific":
             w *= momo_boost
         weights.append(float(w))
-    return weights
+
+    # Normalize mean weight to 1.0 for stable AdamW learning-rate dynamics.
+    mean_w = float(np.mean(weights)) if weights else 1.0
+    return [w / mean_w for w in weights]
 
 
 @torch.no_grad()
@@ -170,6 +205,10 @@ def export_and_quantize_onnx(
     attention_mask = dummy["attention_mask"]
     token_type_ids = dummy.get("token_type_ids", torch.zeros_like(input_ids))
 
+    export_kwargs = {}
+    if "dynamo" in inspect.signature(torch.onnx.export).parameters:
+        export_kwargs["dynamo"] = False
+
     torch.onnx.export(
         model_cpu,
         (input_ids, attention_mask, token_type_ids),
@@ -184,15 +223,31 @@ def export_and_quantize_onnx(
         },
         opset_version=17,
         do_constant_folding=True,
+        **export_kwargs,
     )
+
+    prep_path = out_dir / "model_fp32_prep.onnx"
+    quant_pre_process(str(fp32_path), str(prep_path), skip_symbolic_shape=False)
+    onnx_model = onnx.load(str(prep_path))
+    classifier_nodes = [
+        node.name
+        for node in onnx_model.graph.node
+        if "classifier" in node.name.lower() or any("logits" in o.lower() for o in node.output)
+    ]
 
     quantize_dynamic(
-        model_input=str(fp32_path),
+        model_input=str(prep_path),
         model_output=str(int8_path),
-        weight_type=QuantType.QInt8,
+        weight_type=QuantType.QUInt8,
+        nodes_to_exclude=classifier_nodes,
     )
+    if prep_path.exists():
+        prep_path.unlink()
 
-    tokenizer.save_vocabulary(str(out_dir))
+    vocab_out = out_dir / "vocab.txt"
+    vocab_map = tokenizer.get_vocab()
+    ordered_tokens = [tok for tok, _ in sorted(vocab_map.items(), key=lambda kv: kv[1])]
+    vocab_out.write_text("\n".join(ordered_tokens) + "\n", encoding="utf-8")
     print(
         f"Exported ONNX: fp32={fp32_path.stat().st_size / 1e6:.2f} MB, "
         f"int8={int8_path.stat().st_size / 1e6:.2f} MB"
